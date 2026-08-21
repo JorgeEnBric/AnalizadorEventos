@@ -155,6 +155,12 @@ def ejecutar(crqs):
 
             dynatrace = match.group(1).strip() if match else ""
 
+            # URL Solarwinds exporto la URL
+            match = re.search(r"URL\s*:\s*(https?://[^\s]+)", descripcion)
+            url_solarwinds = match.group(1) if match else ""
+            print(f"URL Solarwinds: {url_solarwinds}")
+            data["URL_Solarwinds"] = url_solarwinds
+
             #Escaneo de nombres de bases de datos
             pattern = r"\b(?:%s)\b" % "|".join(map(re.escape, bases_de_datos))
             match = re.search(pattern, descripcion, re.IGNORECASE)
