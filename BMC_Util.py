@@ -411,7 +411,7 @@ def editar_tickets(resultados):
                         resumen_actual = "Anomaly detected on Oracle database"
                     input_resumen.clear()
                     input_resumen.send_keys("Resolved: " + resumen_actual)
-                    print(f"  Resumen actualizado: Resolved: {resumen_actual}")
+                    print(f"\033[34m  Resumen actualizado: Resolved: {resumen_actual}\033[0m")
                     time.sleep(2)
                     
                     btn_guardar2 = WebDriverWait(driver, 10).until(
