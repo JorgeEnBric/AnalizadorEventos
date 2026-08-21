@@ -1,0 +1,10 @@
+[
+  {
+    "URL": "https://surasoporteti-smartit.onbmc.com/smartit/app/#/incidentPV/AGGC6IRGENV1IATKER28TKER28VIH4",
+    "tarea": "INC000000549392",
+    "ResumenActual": "Sin nombre",
+    "Descripción": "Servidor: SRVEEAMBARP01 Job: BKP_DNSQLCLUBDP01_DIARIO_SQL - DNSQLCLUBDP01.suramericana.com.co Inicio: 2026-08-20 19:00:57 Fin: 2026-08-20 19:04:01 Duracion: 3.08 minutos Estado: Failed EventId: BKP_DNSQLCLUBDP01_DIARIO_SQL - DNSQLCLUBDP01.suramericana.com.co|12000|2026-08-20 19:00:57|2026-08-20 19:04:01|2",
+    "Categoría de producto de resolución": "Nada establecido",
+    "NameResumen": "[Selenium] Nombre Automatizado con categorías."
+  }
+]
