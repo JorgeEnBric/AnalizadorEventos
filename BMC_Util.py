@@ -407,9 +407,11 @@ def editar_tickets(resultados):
                         EC.element_to_be_clickable((By.CSS_SELECTOR, 'input[arial-label="Resumen"], input[placeholder="Resumen"], input[testid="1000000000"]'))
                     )
                     resumen_actual = input_resumen.get_attribute("value")
+                    if len(resumen_actual) < 4:
+                        resumen_actual = "Anomaly detected on Oracle database"
                     input_resumen.clear()
-                    input_resumen.send_keys("Resolved:" +resumen_actual)
-                    print(f"  Resumen actualizado")
+                    input_resumen.send_keys("Resolved: " + resumen_actual)
+                    print(f"  Resumen actualizado: Resolved: {resumen_actual}")
                     time.sleep(2)
                     
                     btn_guardar2 = WebDriverWait(driver, 10).until(
