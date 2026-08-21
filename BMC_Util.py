@@ -261,7 +261,7 @@ def editar_tickets(resultados):
     options.add_experimental_option("debuggerAddress", "localhost:9222")
     driver = webdriver.Edge(options=options)
 
-    def editar_url(url, name_resumen, intento):
+    def editar_url(url, name_resumen, intento, url_solarwinds=""):
         print(f"  Intento {intento}/{MAX_RETRIES}")
         driver.get(url)
         time.sleep(5)
@@ -370,6 +370,58 @@ def editar_tickets(resultados):
         except Exception as e:
             print(f"  Error al guardar ticket: {e}")
 
+        # Visitar Solarwinds
+        if url_solarwinds:
+            print(f"  Visitando Solarwinds: {url_solarwinds}")
+            driver.get(url_solarwinds)
+            time.sleep(15)
+            try:
+                host = driver.find_element(
+                    By.XPATH,
+                    '//*[contains(@id,"Wrapper_resContent")]/table/tbody/tr[3]/td[2]'
+                ).text.strip()
+                estado = driver.find_element(
+                    By.XPATH,
+                    '//*[contains(@id,"Wrapper_resContent")]/table/tbody/tr[2]/td[2]'
+                ).text.strip()
+                print(f"  Host: {host} | Estado: {estado}")
+
+                # Validar si ambos tienen "status is Up"
+                if "status is Up" in host and "status is Up" in estado:
+                    print("  Host y Estado UP - Editando para agregar (Resuelto)")
+                    driver.get(url)
+                    time.sleep(10)
+                    ClickDialogo()
+                    WebDriverWait(driver, 10).until(
+                        EC.frame_to_be_available_and_switch_to_it((By.ID, "pwa-frame"))
+                    )
+                    time.sleep(2)
+                    
+                    btn_editar = WebDriverWait(driver, 10).until(
+                        EC.element_to_be_clickable((By.CSS_SELECTOR, 'button[automationid="1094718633"], button[title="Editar"], button[aria-label="Editar"]'))
+                    )
+                    btn_editar.click()
+                    time.sleep(5)
+                    
+                    input_resumen = WebDriverWait(driver, 25).until(
+                        EC.element_to_be_clickable((By.CSS_SELECTOR, 'input[arial-label="Resumen"], input[placeholder="Resumen"], input[testid="1000000000"]'))
+                    )
+                    resumen_actual = input_resumen.get_attribute("value")
+                    input_resumen.clear()
+                    input_resumen.send_keys("Resolved:" +resumen_actual)
+                    print(f"  Resumen actualizado")
+                    time.sleep(2)
+                    
+                    btn_guardar2 = WebDriverWait(driver, 10).until(
+                        EC.element_to_be_clickable((By.CSS_SELECTOR, 'button[title="Guardar ticket"], button[title="Save"]'))
+                    )
+                    btn_guardar2.click()
+                    print("  Click en Guardar ticket (Resuelto)")
+                    time.sleep(5)
+
+            except Exception as e:
+                print(f"  Error al extraer Solarwinds: {e}")
+
         return True
 
     try:
@@ -380,7 +432,7 @@ def editar_tickets(resultados):
 
             for intento in range(1, MAX_RETRIES + 1):
                 try:
-                    editar_url(url, name_resumen, intento)
+                    editar_url(url, name_resumen, intento, item.get("URL_Solarwinds", ""))
                     print(f"[{i+1}] Tarea finalizada")
                     break
                 except Exception as e:
