@@ -18,13 +18,19 @@ bases_de_datos = ["PAGOEXPRESS", "OIPA","DATABRICKS", "SURA_DR", "TERADATA", "DR
 
 MAX_RETRIES = 3
 #Me Salto una ventana de confirmación molesta al editar que provoca errores
-def ClickDialogo():
-    options = Options()
-    options.add_experimental_option("debuggerAddress", "localhost:9222")
-    driver = webdriver.Edge(options=options)
-    driver.switch_to.default_content()
+def ClickDialogo(driver=None):
+    # Si se pasa driver, reusar esa instancia; si no, crear una temporal (compatibilidad con codigo legacy)
+    driver_local = driver
+    if driver_local is None:
+        options = Options()
+        options.add_experimental_option("debuggerAddress", "localhost:9222")
+        driver_local = webdriver.Edge(options=options)
     try:
-        btn_si = WebDriverWait(driver, 5).until(
+        driver_local.switch_to.default_content()
+    except:
+        pass
+    try:
+        btn_si = WebDriverWait(driver_local, 5).until(
         EC.element_to_be_clickable((By.CSS_SELECTOR, 'button[ux-id="popup-btn_0"]'))
         )
         btn_si.click()
@@ -32,7 +38,10 @@ def ClickDialogo():
         time.sleep(3)
     except:
         pass
-    driver.switch_to.frame("pwa-frame")
+    try:
+        driver_local.switch_to.frame("pwa-frame")
+    except:
+        pass
 def ejecutar(crqs):
     options = Options()
     options.add_experimental_option("debuggerAddress", "localhost:9222")
@@ -57,10 +66,11 @@ def ejecutar(crqs):
         """, labels_to_find)
 
     def editar_ticket(url, name_resumen, intento):
+        # Ahora fail-fast: cualquier paso crítico lanza excepción para permitir reintento externo si se usa
         print(f"  Intento {intento}/{MAX_RETRIES}")
         driver.get(url)
         time.sleep(10)
-        ClickDialogo()
+        ClickDialogo(driver)
         try:        
             WebDriverWait(driver, 20).until(
                 EC.frame_to_be_available_and_switch_to_it((By.ID, "pwa-frame"))
@@ -74,7 +84,7 @@ def ejecutar(crqs):
             print("  Click en Editar")
             time.sleep(10)
         except Exception as e:
-            print(f"  Error al editar ticket: {e}")
+            raise RuntimeError(f"Error al hacer click en Editar: {e}")
         try:
             input_resumen = WebDriverWait(driver, 25).until(
                 EC.element_to_be_clickable((By.CSS_SELECTOR, 'input[arial-label="Resumen"], input[placeholder="Resumen"], input[testid="1000000000"]'))
@@ -84,7 +94,7 @@ def ejecutar(crqs):
             print(f"  Resumen escrito: {name_resumen}")
             time.sleep(2)
         except Exception as e:
-            print(f"  Error al escribir resumen: {e}")
+            raise RuntimeError(f"Error al escribir resumen: {e}")
         try:
             btn_guardar = WebDriverWait(driver, 20).until(
                 EC.element_to_be_clickable((By.CSS_SELECTOR, 'button[title="Guardar ticket"], button[title="Save"]'))
@@ -93,7 +103,7 @@ def ejecutar(crqs):
             print("  Click en Guardar ticket")
             time.sleep(10)
         except Exception as e:
-            print(f"  Error al guardar ticket: {e}")
+            raise RuntimeError(f"Error al guardar ticket: {e}")
 
         return True
 
@@ -262,10 +272,11 @@ def editar_tickets(resultados):
     driver = webdriver.Edge(options=options)
 
     def editar_url(url, name_resumen, intento, url_solarwinds=""):
-        print(f"  Intento {intento}/{MAX_RETRIES}")
-        driver.get(url)
-        time.sleep(5)
-        ClickDialogo()
+        # Esta funcion asume que driver ya navego a url y ClickDialogo ya fue ejecutado fuera,
+        # pero por compatibilidad si se llama directamente tambien navega.
+        # Ahora es fail-fast: cada paso critico lanza RuntimeError para activar reintento
+        print(f"  Intento {intento}/{MAX_RETRIES} - Iniciando edicion")
+        # Frame + Click Editar
         try:
             WebDriverWait(driver, 10).until(
                 EC.frame_to_be_available_and_switch_to_it((By.ID, "pwa-frame"))
@@ -279,9 +290,9 @@ def editar_tickets(resultados):
             print("  Click en Editar")
             time.sleep(5)
         except Exception as e:
-            print(f"  Error al editar ticket: {e}")
+            raise RuntimeError(f"Error al hacer click en Editar: {e}")
 
-
+        # Input Resumen
         try:
             input_resumen = WebDriverWait(driver, 25).until(
                 EC.element_to_be_clickable((By.CSS_SELECTOR, 'input[arial-label="Resumen"], input[placeholder="Resumen"], input[testid="1000000000"]'))
@@ -291,7 +302,7 @@ def editar_tickets(resultados):
             print(f"  Resumen escrito: {name_resumen}")
             time.sleep(2)
         except Exception as e:
-            print(f"  Error al escribir resumen: {e}")
+            raise RuntimeError(f"Error al escribir resumen: {e}")
         #Stage: En curso
         try:
             btn_estado = WebDriverWait(driver, 25).until(
@@ -308,7 +319,7 @@ def editar_tickets(resultados):
             print("  Seleccionado: En curso")
             time.sleep(1)
         except Exception as e:
-            print(f"  Error al seleccionar estado: {e}")
+            raise RuntimeError(f"Error al seleccionar estado En curso: {e}")
         #Setear categorías
         try:
             categoria_operacional = WebDriverWait(driver, 5).until(
@@ -358,7 +369,7 @@ def editar_tickets(resultados):
             categoria_producto_resolucion.send_keys(Keys.ENTER)
             print("4. Categoria_producto_resolucion configurada")
         except Exception as e:
-            print(f"  Error al configurar las categorías: {e}")
+            raise RuntimeError(f"Error al configurar categorias: {e}")
         #Save
         try:
             btn_guardar = WebDriverWait(driver, 10).until(
@@ -368,14 +379,15 @@ def editar_tickets(resultados):
             print("  Click en Guardar ticket")
             time.sleep(5)
         except Exception as e:
-            print(f"  Error al guardar ticket: {e}")
+            raise RuntimeError(f"Error al guardar ticket: {e}")
 
-        # Visitar Solarwinds
+        # Visitar Solarwinds - solo warning, no provoca reintento
         if url_solarwinds:
             print(f"  Visitando Solarwinds: {url_solarwinds}")
-            driver.get(url_solarwinds)
-            time.sleep(15)
             try:
+                driver.switch_to.default_content()
+                driver.get(url_solarwinds)
+                time.sleep(15)
                 host = driver.find_element(
                     By.XPATH,
                     '//*[contains(@id,"Wrapper_resContent")]/table/tbody/tr[3]/td[2]'
@@ -391,7 +403,7 @@ def editar_tickets(resultados):
                     print("  Host y Estado UP - Editando para agregar (Resuelto)")
                     driver.get(url)
                     time.sleep(10)
-                    ClickDialogo()
+                    ClickDialogo(driver)
                     WebDriverWait(driver, 10).until(
                         EC.frame_to_be_available_and_switch_to_it((By.ID, "pwa-frame"))
                     )
@@ -422,7 +434,7 @@ def editar_tickets(resultados):
                     time.sleep(5)
 
             except Exception as e:
-                print(f"  Error al extraer Solarwinds: {e}")
+                print(f"  [WARN] Error al extraer/actualizar Solarwinds (no reintenta ticket): {e}")
 
         return True
 
@@ -430,21 +442,39 @@ def editar_tickets(resultados):
         for i, item in enumerate(resultados):
             url = item["URL"]
             name_resumen = item["NameResumen"]
-            print(f"\n[{i+1}] Editando: {item['tarea']} en {url}")
+            tarea = item.get("tarea", "N/A")
+            print(f"\n[{i+1}] Editando: {tarea} en {url}")
 
             for intento in range(1, MAX_RETRIES + 1):
                 try:
+                    # Recarga completa con driver.get entre intentos (solicitado)
+                    if intento > 1:
+                        print(f"  [REINTENTO {intento}/{MAX_RETRIES}] Recargando pagina para {tarea} -> {url}")
+                    else:
+                        print(f"  [Intento {intento}/{MAX_RETRIES}] Navegando a {url}")
+
+                    try:
+                        driver.switch_to.default_content()
+                    except:
+                        pass
+                    driver.get(url)
+                    time.sleep(5)
+                    ClickDialogo(driver)
+
                     editar_url(url, name_resumen, intento, item.get("URL_Solarwinds", ""))
-                    print(f"[{i+1}] Tarea finalizada")
+                    print(f"[{i+1}] Tarea {tarea} finalizada en intento {intento}")
                     break
                 except Exception as e:
-                    print(f"  Fallo: {e}")
+                    print(f"  [ERROR Intento {intento}/{MAX_RETRIES}] {tarea} - {e}")
                     if intento < MAX_RETRIES:
-                        print(f"  Reintentando...")
-                        driver.switch_to.default_content()
+                        print(f"  -> Se recargara la pagina en 5s antes del siguiente intento...")
+                        try:
+                            driver.switch_to.default_content()
+                        except:
+                            pass
                         time.sleep(5)
                     else:
-                        print(f"[{i+1}] Todos los intentos fallaron")
+                        print(f"[{i+1}] [FALLIDO] {tarea} - Todos los {MAX_RETRIES} intentos fallaron. Continuando con el siguiente ticket...")
 
     finally:
         driver.quit()
@@ -457,4 +487,6 @@ if __name__ == "__main__":
     ]
     resultado = ejecutar(crqs)
     print("\n" + json.dumps(resultado, indent=2, ensure_ascii=False))
-    editar_ticket(resultado)
+    # Nota: editar_ticket es funcion interna de ejecutar; para editar el lote usar editar_tickets
+    if resultado:
+        editar_tickets(resultado)
