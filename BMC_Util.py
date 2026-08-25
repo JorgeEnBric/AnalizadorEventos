@@ -366,6 +366,9 @@ def ejecutar(crqs):
             data["NameResumen"] = " ".join(filter(None, name_parts))+ "."
             if len(data["NameResumen"]) > 98:
                 data["NameResumen"] = data["NameResumen"][:98] + "."
+            if len(data["NameResumen"].strip()) < 10:
+                print(f"  [WARN] NameResumen '{data['NameResumen']}' <10 chars -> fallback 'Database - Evento/Incidente sin especificar.'")
+                data["NameResumen"] = "Database - Evento/Incidente sin especificar."
 
             all_results.append(data)
             print(f"  {len(elements)} campos extraidos | NameResumen: {data['NameResumen']}")
@@ -410,6 +413,9 @@ def editar_tickets(resultados):
         # Esta funcion asume que driver ya navego a url y ClickDialogo ya fue ejecutado fuera,
         # pero por compatibilidad si se llama directamente tambien navega.
         # Ahora es fail-fast: cada paso critico lanza RuntimeError para activar reintento
+        if not name_resumen or len(name_resumen.strip()) < 10:
+            print(f"  [WARN] name_resumen '{name_resumen}' <10 chars -> fallback 'Database - Evento/Incidente sin especificar.'")
+            name_resumen = "Database - Evento/Incidente sin especificar."
         print(f"  Intento {intento}/{MAX_RETRIES} - Iniciando edicion")
         # Frame + Click Actualizar + Click Editar con validación y fallback XPath
         try:
@@ -548,9 +554,10 @@ def editar_tickets(resultados):
                     input_resumen = WebDriverWait(driver, 25).until(
                         EC.element_to_be_clickable((By.CSS_SELECTOR, 'input[arial-label="Resumen"], input[placeholder="Resumen"], input[testid="1000000000"]'))
                     )
-                    resumen_actual = input_resumen.get_attribute("value")
-                    if len(resumen_actual) < 4:
-                        resumen_actual = "Anomaly detected on Oracle database"
+                    resumen_actual = input_resumen.get_attribute("value") or ""
+                    if len(resumen_actual.strip()) < 10:
+                        print(f"  [WARN] resumen_actual '{resumen_actual}' <10 chars -> fallback 'Database - Evento/Incidente sin especificar.'")
+                        resumen_actual = "Database - Evento/Incidente sin especificar."
                     input_resumen.clear()
                     input_resumen.send_keys("Resolved: " + resumen_actual)
                     print(f"\033[34m  Resumen actualizado: Resolved: {resumen_actual}\033[0m")
@@ -578,7 +585,7 @@ def editar_tickets(resultados):
             for intento in range(1, MAX_RETRIES + 1):
                 try:
                     if TEMP_DEBUG_IFRAME:
-                        # Modo debug: en cada intento elimina iframe y restaura base->ticket
+                        # Modo debug: solo en 2do y 3er intento se hace validación recarga base->ticket
                         if intento == 1:
                             print(f"  [Intento {intento}/{MAX_RETRIES}] Navegando a {url}")
                             try:
@@ -587,21 +594,26 @@ def editar_tickets(resultados):
                                 pass
                             driver.get(url)
                             time.sleep(5)
+                            try:
+                                view = detectar_view(driver)
+                                print(f"  Se está usando el view {view}")
+                            except Exception as e:
+                                print(f"  Se está usando el view pwa-frame (deteccion falló: {e})")
                         else:
                             print(f"  [REINTENTO {intento}/{MAX_RETRIES}] Recargando pagina para {tarea} -> {url}")
-                        try:
-                            view = detectar_view(driver)
-                            print(f"  Se está usando el view {view}")
-                        except Exception as e:
-                            print(f"  Se está usando el view pwa-frame (deteccion falló: {e})")
-                        verificar_y_remover_iframe_temporal(driver, intento, tarea)
-                        print(f"  [DEBUG Iframe {intento}] Restaurando base->ticket tras eliminación")
-                        recargar_con_fallback(url, tarea, intento)
-                        try:
-                            view2 = detectar_view(driver)
-                            print(f"  Se está usando el view {view2} (restaurado)")
-                        except Exception as e:
-                            print(f"  Se está usando el view pwa-frame (restaurado, deteccion falló: {e})")
+                            try:
+                                view = detectar_view(driver)
+                                print(f"  Se está usando el view {view}")
+                            except Exception as e:
+                                print(f"  Se está usando el view pwa-frame (deteccion falló: {e})")
+                            verificar_y_remover_iframe_temporal(driver, intento, tarea)
+                            print(f"  [DEBUG Iframe {intento}] Restaurando base->ticket tras eliminación")
+                            recargar_con_fallback(url, tarea, intento)
+                            try:
+                                view2 = detectar_view(driver)
+                                print(f"  Se está usando el view {view2} (restaurado)")
+                            except Exception as e:
+                                print(f"  Se está usando el view pwa-frame (restaurado, deteccion falló: {e})")
                     else:
                         # Modo normal: solo base->ticket en reintentos, sin eliminar iframe
                         if intento == 1:
