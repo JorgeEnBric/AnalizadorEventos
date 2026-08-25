@@ -17,14 +17,130 @@ bases_de_datos = ["PAGOEXPRESS", "OIPA","DATABRICKS", "SURA_DR", "TERADATA", "DR
 "SUSALUD","VERIDATA","WSRRPDN"]
 
 MAX_RETRIES = 3
+BASE_CONSOLA_URL = "https://surasoporteti-smartit.onbmc.com/smartit/app/#/"
+XPATH_ACTUALIZAR = '/html/body/smt-root/div/smt-form/form/div/smt-flow-panel-field[1]/div/div/div/smt-flow-panel-field/div/div/div[1]/smt-flow-panel-field/div/div/div[1]/smt-view-field/div/div/div/smt-form/form/div/smt-flow-panel-field/div/div/div/smt-flow-panel-field/div/div/div/smt-flow-panel-field/div/div/div[1]/smt-flow-panel-field/div/div/div[2]/smt-flow-panel-field/div/div/div[8]/smt-button/button'
+XPATH_EDITAR = '/html/body/smt-root/div/smt-form/form/div/smt-flow-panel-field[1]/div/div/div/smt-flow-panel-field/div/div/div[1]/smt-flow-panel-field/div/div/div[1]/smt-view-field/div/div/div/smt-form/form/div/smt-flow-panel-field/div/div/div/smt-flow-panel-field/div/div/div/smt-flow-panel-field/div/div/div[1]/smt-flow-panel-field/div/div/div[2]/smt-flow-panel-field/div/div/div[10]/smt-button/button'
+HEADLESS = False  # Flag para probar headless: True = sin ventana, False = con debuggerAddress
+def crear_driver():
+    options = Options()
+    if HEADLESS:
+        options.add_argument("--headless=new")
+        options.add_argument("--disable-gpu")
+        options.add_argument("--window-size=1920,1080")
+        options.add_argument("--no-sandbox")
+        options.add_argument("--disable-dev-shm-usage")
+        options.add_argument("--disable-blink-features=AutomationControlled")
+        options.add_experimental_option("excludeSwitches", ["enable-automation"])
+        options.add_experimental_option("useAutomationExtension", False)
+        print("  [HEADLESS] Iniciando Edge en modo headless (sin ventana)")
+    else:
+        options.add_experimental_option("debuggerAddress", "localhost:9222")
+        print("  [HEADLESS] Modo visible - attach a Edge en localhost:9222")
+    return webdriver.Edge(options=options)
+def detectar_view(driver):
+    candidatos = ["pwa-frame", "studio-frame"]
+    try:
+        driver.switch_to.default_content()
+    except:
+        pass
+    for vid in candidatos:
+        try:
+            driver.find_element(By.ID, vid)
+            return vid
+        except:
+            continue
+    try:
+        iframes = driver.find_elements(By.TAG_NAME, "iframe")
+        if iframes:
+            for f in iframes:
+                fid = f.get_attribute("id")
+                if fid:
+                    return fid
+                fname = f.get_attribute("name")
+                if fname:
+                    return fname
+            return iframes[0].get_attribute("id") or iframes[0].get_attribute("name") or "iframe-sin-id"
+    except:
+        pass
+    return "pwa-frame"
+def seleccionar_iframe(driver, view_id="pwa-frame", timeout=20):
+    try:
+        driver.switch_to.default_content()
+    except:
+        pass
+    try:
+        WebDriverWait(driver, timeout).until(EC.frame_to_be_available_and_switch_to_it((By.ID, view_id)))
+        print(f"  [IFRAME] {view_id} seleccionado con éxito")
+        try:
+            WebDriverWait(driver, 3).until(EC.presence_of_element_located((By.CSS_SELECTOR, 'button[title="Actualizar"], button[automationid="1094719563"], button[automationid="1094718633"]')))
+            print(f"  [IFRAME] Verificación interna {view_id}: contenido accesible")
+        except:
+            print(f"  [IFRAME] WARN: {view_id} seleccionado pero botón Actualizar/Editar no detectado en 3s")
+        return True
+    except Exception as e:
+        print(f"  [IFRAME] ERROR: no se pudo seleccionar {view_id} en {timeout}s: {e}")
+        try:
+            iframes = driver.find_elements(By.TAG_NAME, "iframe")
+            ids = [f.get_attribute("id") or f.get_attribute("name") or "sin-id" for f in iframes]
+            print(f"  [IFRAME] Iframes disponibles: {ids}")
+            print(f"  [IFRAME] URL actual: {driver.current_url}")
+        except Exception as e2:
+            print(f"  [IFRAME] Error listando iframes: {e2}")
+        raise RuntimeError(f"No se pudo seleccionar iframe {view_id}: {e}")
+def click_con_fallback(driver, css_selector, xpath, nombre, timeout=10):
+    try:
+        btn = WebDriverWait(driver, timeout).until(EC.element_to_be_clickable((By.CSS_SELECTOR, css_selector)))
+        btn.click()
+        print(f"  Click en {nombre} (CSS)")
+        return btn
+    except Exception as e_css:
+        print(f"  [WARN] {nombre} CSS falló: {e_css} -> probando XPath")
+        try:
+            btn = WebDriverWait(driver, timeout).until(EC.element_to_be_clickable((By.XPATH, xpath)))
+            btn.click()
+            print(f"  Click en {nombre} (XPath)")
+            return btn
+        except Exception as e_xpath:
+            print(f"  [ERROR] {nombre} XPath también falló: {e_xpath}")
+            raise RuntimeError(f"Error al hacer click en {nombre} (CSS y XPath fallaron): {e_xpath}")
+TEMP_DEBUG_IFRAME = True
+def verificar_y_remover_iframe_temporal(driver, intento, tarea):
+    if not TEMP_DEBUG_IFRAME:
+        return
+    try:
+        driver.switch_to.default_content()
+    except:
+        pass
+    try:
+        n_before = len(driver.find_elements(By.TAG_NAME, "iframe"))
+    except:
+        n_before = -1
+    view_before = detectar_view(driver)
+    print(f"  [DEBUG Iframe {intento}] Antes: view={view_before} | iframes={n_before} | tarea={tarea}")
+    try:
+        removed = driver.execute_script("""
+            const f = document.getElementById('pwa-frame') || document.querySelector('iframe[name=\"pwa-frame\"]');
+            if(f){ f.remove(); return true; }
+            return false;
+        """)
+        print(f"  [DEBUG Iframe {intento}] iframe pwa-frame eliminado del DOM: {removed}")
+    except Exception as e:
+        print(f"  [DEBUG Iframe {intento}] Error eliminando iframe: {e}")
+    try:
+        n_after = len(driver.find_elements(By.TAG_NAME, "iframe"))
+    except:
+        n_after = -1
+    try:
+        view_after = detectar_view(driver)
+    except:
+        view_after = "error"
+    print(f"  [DEBUG Iframe {intento}] Después: view={view_after} | iframes={n_after}")
 #Me Salto una ventana de confirmación molesta al editar que provoca errores
 def ClickDialogo(driver=None):
     # Si se pasa driver, reusar esa instancia; si no, crear una temporal (compatibilidad con codigo legacy)
     driver_local = driver
     if driver_local is None:
-        options = Options()
-        options.add_experimental_option("debuggerAddress", "localhost:9222")
-        driver_local = webdriver.Edge(options=options)
+        driver_local = crear_driver()
     try:
         driver_local.switch_to.default_content()
     except:
@@ -43,9 +159,7 @@ def ClickDialogo(driver=None):
     except:
         pass
 def ejecutar(crqs):
-    options = Options()
-    options.add_experimental_option("debuggerAddress", "localhost:9222")
-    driver = webdriver.Edge(options=options)
+    driver = crear_driver()
 
     def extract_fields():
         return driver.execute_script("""
@@ -72,19 +186,16 @@ def ejecutar(crqs):
         time.sleep(10)
         ClickDialogo(driver)
         try:        
-            WebDriverWait(driver, 20).until(
-                EC.frame_to_be_available_and_switch_to_it((By.ID, "pwa-frame"))
-            )
+            seleccionar_iframe(driver, "pwa-frame", timeout=20)
             time.sleep(5)
 
-            btn_editar = WebDriverWait(driver, 20).until(
-                EC.element_to_be_clickable((By.CSS_SELECTOR, 'button[automationid="1094718633"], button[title="Editar"], button[aria-label="Editar"]'))
-            )
-            btn_editar.click()
-            print("  Click en Editar")
+            click_con_fallback(driver, 'button[title="Actualizar"], button[aria-label="Actualizar"], button[automationid="1094719563"]', XPATH_ACTUALIZAR, "Actualizar", timeout=10)
+            time.sleep(3)
+
+            click_con_fallback(driver, 'button[automationid="1094718633"], button[title="Editar"], button[aria-label="Editar"]', XPATH_EDITAR, "Editar", timeout=20)
             time.sleep(10)
         except Exception as e:
-            raise RuntimeError(f"Error al hacer click en Editar: {e}")
+            raise RuntimeError(f"Error al hacer click en Actualizar/Editar: {e}")
         try:
             input_resumen = WebDriverWait(driver, 25).until(
                 EC.element_to_be_clickable((By.CSS_SELECTOR, 'input[arial-label="Resumen"], input[placeholder="Resumen"], input[testid="1000000000"]'))
@@ -267,30 +378,51 @@ def ejecutar(crqs):
     return all_results
 
 def editar_tickets(resultados):
-    options = Options()
-    options.add_experimental_option("debuggerAddress", "localhost:9222")
-    driver = webdriver.Edge(options=options)
+    driver = crear_driver()
+
+    def recargar_con_fallback(url, tarea, intento):
+        """Recarga base -> ticket + hard reload"""
+        try:
+            driver.switch_to.default_content()
+        except:
+            pass
+        print(f"  [Recarga {intento}] Navegando a base {BASE_CONSOLA_URL}")
+        driver.get(BASE_CONSOLA_URL)
+        time.sleep(7)
+        print(f"  [Recarga {intento}] Retornando a ticket {url}")
+        try:
+            driver.switch_to.default_content()
+        except:
+            pass
+        driver.get(url)
+        time.sleep(5)
+        print(f"  [Recarga {intento}] Recargando pagina ticket (hard reload)")
+        try:
+            driver.execute_script("location.reload(true);")
+            time.sleep(5)
+            WebDriverWait(driver, 7).until(EC.presence_of_element_located((By.ID, "pwa-frame")))
+            print(f"  [Recarga {intento}] Hard reload OK")
+        except Exception as e:
+            print(f"  [WARN] Hard reload falló: {e} -> continúa con pwa-frame actual")
+        return "base_y_retorno"
 
     def editar_url(url, name_resumen, intento, url_solarwinds=""):
         # Esta funcion asume que driver ya navego a url y ClickDialogo ya fue ejecutado fuera,
         # pero por compatibilidad si se llama directamente tambien navega.
         # Ahora es fail-fast: cada paso critico lanza RuntimeError para activar reintento
         print(f"  Intento {intento}/{MAX_RETRIES} - Iniciando edicion")
-        # Frame + Click Editar
+        # Frame + Click Actualizar + Click Editar con validación y fallback XPath
         try:
-            WebDriverWait(driver, 10).until(
-                EC.frame_to_be_available_and_switch_to_it((By.ID, "pwa-frame"))
-            )
+            seleccionar_iframe(driver, "pwa-frame", timeout=10)
             time.sleep(2)
 
-            btn_editar = WebDriverWait(driver, 10).until(
-                EC.element_to_be_clickable((By.CSS_SELECTOR, 'button[automationid="1094718633"], button[title="Editar"], button[aria-label="Editar"]'))
-            )
-            btn_editar.click()
-            print("  Click en Editar")
+            click_con_fallback(driver, 'button[title="Actualizar"], button[aria-label="Actualizar"], button[automationid="1094719563"]', XPATH_ACTUALIZAR, "Actualizar", timeout=10)
+            time.sleep(3)
+
+            click_con_fallback(driver, 'button[automationid="1094718633"], button[title="Editar"], button[aria-label="Editar"]', XPATH_EDITAR, "Editar", timeout=10)
             time.sleep(5)
         except Exception as e:
-            raise RuntimeError(f"Error al hacer click en Editar: {e}")
+            raise RuntimeError(f"Error al hacer click en Actualizar/Editar: {e}")
 
         # Input Resumen
         try:
@@ -404,15 +536,13 @@ def editar_tickets(resultados):
                     driver.get(url)
                     time.sleep(10)
                     ClickDialogo(driver)
-                    WebDriverWait(driver, 10).until(
-                        EC.frame_to_be_available_and_switch_to_it((By.ID, "pwa-frame"))
-                    )
+                    seleccionar_iframe(driver, "pwa-frame", timeout=10)
                     time.sleep(2)
                     
-                    btn_editar = WebDriverWait(driver, 10).until(
-                        EC.element_to_be_clickable((By.CSS_SELECTOR, 'button[automationid="1094718633"], button[title="Editar"], button[aria-label="Editar"]'))
-                    )
-                    btn_editar.click()
+                    click_con_fallback(driver, 'button[title="Actualizar"], button[aria-label="Actualizar"], button[automationid="1094719563"]', XPATH_ACTUALIZAR, "Actualizar (Resuelto)", timeout=10)
+                    time.sleep(3)
+
+                    click_con_fallback(driver, 'button[automationid="1094718633"], button[title="Editar"], button[aria-label="Editar"]', XPATH_EDITAR, "Editar (Resuelto)", timeout=10)
                     time.sleep(5)
                     
                     input_resumen = WebDriverWait(driver, 25).until(
@@ -447,18 +577,49 @@ def editar_tickets(resultados):
 
             for intento in range(1, MAX_RETRIES + 1):
                 try:
-                    # Recarga completa con driver.get entre intentos (solicitado)
-                    if intento > 1:
-                        print(f"  [REINTENTO {intento}/{MAX_RETRIES}] Recargando pagina para {tarea} -> {url}")
+                    if TEMP_DEBUG_IFRAME:
+                        # Modo debug: en cada intento elimina iframe y restaura base->ticket
+                        if intento == 1:
+                            print(f"  [Intento {intento}/{MAX_RETRIES}] Navegando a {url}")
+                            try:
+                                driver.switch_to.default_content()
+                            except:
+                                pass
+                            driver.get(url)
+                            time.sleep(5)
+                        else:
+                            print(f"  [REINTENTO {intento}/{MAX_RETRIES}] Recargando pagina para {tarea} -> {url}")
+                        try:
+                            view = detectar_view(driver)
+                            print(f"  Se está usando el view {view}")
+                        except Exception as e:
+                            print(f"  Se está usando el view pwa-frame (deteccion falló: {e})")
+                        verificar_y_remover_iframe_temporal(driver, intento, tarea)
+                        print(f"  [DEBUG Iframe {intento}] Restaurando base->ticket tras eliminación")
+                        recargar_con_fallback(url, tarea, intento)
+                        try:
+                            view2 = detectar_view(driver)
+                            print(f"  Se está usando el view {view2} (restaurado)")
+                        except Exception as e:
+                            print(f"  Se está usando el view pwa-frame (restaurado, deteccion falló: {e})")
                     else:
-                        print(f"  [Intento {intento}/{MAX_RETRIES}] Navegando a {url}")
-
-                    try:
-                        driver.switch_to.default_content()
-                    except:
-                        pass
-                    driver.get(url)
-                    time.sleep(5)
+                        # Modo normal: solo base->ticket en reintentos, sin eliminar iframe
+                        if intento == 1:
+                            print(f"  [Intento {intento}/{MAX_RETRIES}] Navegando a {url}")
+                            try:
+                                driver.switch_to.default_content()
+                            except:
+                                pass
+                            driver.get(url)
+                            time.sleep(5)
+                        else:
+                            print(f"  [REINTENTO {intento}/{MAX_RETRIES}] Recargando pagina para {tarea} -> {url}")
+                            recargar_con_fallback(url, tarea, intento)
+                        try:
+                            view = detectar_view(driver)
+                            print(f"  Se está usando el view {view}")
+                        except Exception as e:
+                            print(f"  Se está usando el view pwa-frame (deteccion falló: {e})")
                     ClickDialogo(driver)
 
                     editar_url(url, name_resumen, intento, item.get("URL_Solarwinds", ""))
@@ -467,7 +628,7 @@ def editar_tickets(resultados):
                 except Exception as e:
                     print(f"  [ERROR Intento {intento}/{MAX_RETRIES}] {tarea} - {e}")
                     if intento < MAX_RETRIES:
-                        print(f"  -> Se recargara la pagina en 5s antes del siguiente intento...")
+                        print(f"  -> Se navegara a {BASE_CONSOLA_URL} y se retornara a {url} en 5s...")
                         try:
                             driver.switch_to.default_content()
                         except:
