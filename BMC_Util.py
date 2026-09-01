@@ -367,8 +367,10 @@ def ejecutar(crqs):
             data["NameResumen"] = " ".join(filter(None, name_parts))+ "."
             if len(data["NameResumen"]) > 98:
                 data["NameResumen"] = data["NameResumen"][:98] + "."
-            if len(data["NameResumen"].strip()) < 10:
-                print(f"  [WARN] Regex insuficiente, consultando Gemma...")
+
+            espacios = data["NameResumen"].count(" ")
+            if len(data["NameResumen"].strip()) < 10 or espacios < 3:
+                print(f"  [WARN] NameResumen incompleto ({espacios} espacios), consultando Gemma...")
                 try:
                     resumen_ia = llm_client.generar_resumen(descripcion)
                     if resumen_ia and len(resumen_ia.strip()) >= 10:
@@ -378,7 +380,7 @@ def ejecutar(crqs):
                         print(f"  [IA] Respuesta invalida, usando fallback")
                         data["NameResumen"] = "Database - Evento/Incidente sin especificar."
                 except Exception as e:
-                    print(f"  [ERROR] IA falló: {e} -> usando fallback")
+                    print(f"  [ERROR] IA fallo: {e} -> usando fallback")
                     data["NameResumen"] = "Database - Evento/Incidente sin especificar."
 
             all_results.append(data)
@@ -424,8 +426,8 @@ def editar_tickets(resultados):
         # Esta funcion asume que driver ya navego a url y ClickDialogo ya fue ejecutado fuera,
         # pero por compatibilidad si se llama directamente tambien navega.
         # Ahora es fail-fast: cada paso critico lanza RuntimeError para activar reintento
-        if not name_resumen or len(name_resumen.strip()) < 10:
-            print(f"  [WARN] name_resumen '{name_resumen}' <10 chars -> fallback 'Database - Evento/Incidente sin especificar.'")
+        if not name_resumen or len(name_resumen.strip()) < 10 or name_resumen.count(" ") < 3:
+            print(f"  [WARN] name_resumen '{name_resumen}' incompleto -> fallback")
             name_resumen = "Database - Evento/Incidente sin especificar."
         print(f"  Intento {intento}/{MAX_RETRIES} - Iniciando edicion")
         # Frame + Click Actualizar + Click Editar con validación y fallback XPath
