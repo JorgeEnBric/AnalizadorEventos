@@ -7,6 +7,7 @@ from selenium.webdriver.support import expected_conditions as EC
 import time
 import json
 import re
+import llm_client
 
 labels_to_find = ["Descripción", "Categoría de producto de resolución"]
 bases_de_datos = ["PAGOEXPRESS", "OIPA","DATABRICKS", "SURA_DR", "TERADATA", "DR", "OIPAVIDALABSAT","ATEP","BODSUITE",
@@ -367,8 +368,18 @@ def ejecutar(crqs):
             if len(data["NameResumen"]) > 98:
                 data["NameResumen"] = data["NameResumen"][:98] + "."
             if len(data["NameResumen"].strip()) < 10:
-                print(f"  [WARN] NameResumen '{data['NameResumen']}' <10 chars -> fallback 'Database - Evento/Incidente sin especificar.'")
-                data["NameResumen"] = "Database - Evento/Incidente sin especificar."
+                print(f"  [WARN] Regex insuficiente, consultando Gemma...")
+                try:
+                    resumen_ia = llm_client.generar_resumen(descripcion)
+                    if resumen_ia and len(resumen_ia.strip()) >= 10:
+                        data["NameResumen"] = resumen_ia[:98] + "."
+                        print(f"  [IA] Nombre generado: {data['NameResumen']}")
+                    else:
+                        print(f"  [IA] Respuesta invalida, usando fallback")
+                        data["NameResumen"] = "Database - Evento/Incidente sin especificar."
+                except Exception as e:
+                    print(f"  [ERROR] IA falló: {e} -> usando fallback")
+                    data["NameResumen"] = "Database - Evento/Incidente sin especificar."
 
             all_results.append(data)
             print(f"  {len(elements)} campos extraidos | NameResumen: {data['NameResumen']}")

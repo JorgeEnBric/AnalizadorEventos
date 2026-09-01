@@ -25,8 +25,14 @@ print(json.dumps(urls, indent=3, ensure_ascii=False))
 
 
 from BMC_Util import ejecutar, editar_tickets
+import llm_client
 
-resultado_accciones = ejecutar(urls)
+llm_client.iniciar_servidor()
+
+try:
+    resultado_accciones = ejecutar(urls)
+finally:
+    llm_client.detener_servidor()
 
 print("\n" + "=" * 60)
 print("RESULTADO FINAL:")
