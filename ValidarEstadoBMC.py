@@ -3,11 +3,39 @@ from selenium.webdriver.common.by import By
 from selenium.webdriver.edge.options import Options
 from selenium.webdriver.support.ui import WebDriverWait
 from selenium.webdriver.support import expected_conditions as EC
+from selenium.common.exceptions import TimeoutException
 import time
 import json
 import re
 import subprocess
 import msvcrt
+import winsound
+
+
+def beep_alerta():
+    winsound.Beep(1000, 400)
+    time.sleep(0.15)
+    winsound.Beep(1000, 400)
+
+
+def esperar_elemento(driver, by, valor, timeout=10):
+    start = time.time()
+    alerta_emitida = False
+    while time.time() - start < timeout:
+        try:
+            el = driver.find_element(by, valor)
+            if el.is_displayed() and el.is_enabled():
+                return el
+        except:
+            pass
+        if not alerta_emitida and (time.time() - start) >= 10:
+            print("  [ALERTA] Elemento no encontrado >10s - revisar pantalla")
+            beep_alerta()
+            print("  Presione cualquier tecla para continuar...")
+            msvcrt.getch()
+            alerta_emitida = True
+        time.sleep(0.5)
+    raise TimeoutException(f"Elemento no encontrado en {timeout}s")
 
 # === LANZAR NAVEGADOR ===
 print("Iniciando Edge en modo debug...")
@@ -154,16 +182,12 @@ def seleccionar_iframe(view_id="pwa-frame", timeout=20):
 
 def click_con_fallback(css_selector, xpath, nombre, timeout=10):
     try:
-        btn = WebDriverWait(driver, timeout).until(
-            EC.element_to_be_clickable((By.CSS_SELECTOR, css_selector))
-        )
+        btn = esperar_elemento(driver, By.CSS_SELECTOR, css_selector, timeout=timeout)
         btn.click()
         print(f"  Click en {nombre} (CSS)")
         return btn
     except:
-        btn = WebDriverWait(driver, timeout).until(
-            EC.element_to_be_clickable((By.XPATH, xpath))
-        )
+        btn = esperar_elemento(driver, By.XPATH, xpath, timeout=timeout)
         btn.click()
         print(f"  Click en {nombre} (XPath)")
         return btn
@@ -228,19 +252,13 @@ def renombrar_resolved(url_ticket, resumen_actual):
         XPATH_EDITAR, "Editar (Resolved)", timeout=10)
     time.sleep(5)
 
-    input_resumen = WebDriverWait(driver, 25).until(
-        EC.element_to_be_clickable((By.CSS_SELECTOR,
-            'input[arial-label="Resumen"], input[placeholder="Resumen"], input[testid="1000000000"]'))
-    )
+    input_resumen = esperar_elemento(driver, By.CSS_SELECTOR, 'input[arial-label="Resumen"], input[placeholder="Resumen"], input[testid="1000000000"]', timeout=25)
     input_resumen.clear()
     input_resumen.send_keys("[Resolved] " + resumen_actual)
     print(f"    Resumen: [Resolved] {resumen_actual}")
     time.sleep(2)
 
-    btn_guardar = WebDriverWait(driver, 10).until(
-        EC.element_to_be_clickable((By.CSS_SELECTOR,
-            'button[title="Guardar ticket"], button[title="Save"]'))
-    )
+    btn_guardar = esperar_elemento(driver, By.CSS_SELECTOR, 'button[title="Guardar ticket"], button[title="Save"]', timeout=10)
     btn_guardar.click()
     print("    Guardado [Resolved]")
     time.sleep(5)
