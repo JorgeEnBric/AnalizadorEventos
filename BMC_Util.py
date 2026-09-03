@@ -461,10 +461,10 @@ def editar_tickets(resultados):
             time.sleep(2)
 
             click_con_fallback(driver, 'button[title="Actualizar"], button[aria-label="Actualizar"], button[automationid="1094719563"]', XPATH_ACTUALIZAR, "Actualizar", timeout=10)
-            time.sleep(3)
+            time.sleep(6)
 
             click_con_fallback(driver, 'button[automationid="1094718633"], button[title="Editar"], button[aria-label="Editar"]', XPATH_EDITAR, "Editar", timeout=10)
-            time.sleep(5)
+            time.sleep(3)
         except Exception as e:
             raise RuntimeError(f"Error al hacer click en Actualizar/Editar: {e}")
 
