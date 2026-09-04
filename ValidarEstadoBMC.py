@@ -10,6 +10,11 @@ import re
 import subprocess
 import msvcrt
 import winsound
+import socket
+
+def is_port_in_use(port):
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        return s.connect_ex(('localhost', port)) == 0
 
 
 def beep_alerta():
@@ -38,15 +43,21 @@ def esperar_elemento(driver, by, valor, timeout=10):
     raise TimeoutException(f"Elemento no encontrado en {timeout}s")
 
 # === LANZAR NAVEGADOR ===
-print("Iniciando Edge en modo debug...")
-subprocess.Popen([
-    "powershell", "-Command",
-    '& "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe" '
-    '--remote-debugging-port=9222 '
-    '--user-data-dir="C:\\temp\\edge-debug"'
-])
-print("Presione cualquier tecla cuando el navegador este listo...")
-msvcrt.getch()
+navegador_ya_abierto = is_port_in_use(9222)
+
+if navegador_ya_abierto:
+    print("El navegador ya está abierto en modo debug (puerto 9222)")
+else:
+    print("Iniciando Edge en modo debug...")
+    subprocess.Popen([
+        "powershell", "-Command",
+        '& "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe" '
+        '--remote-debugging-port=9222 '
+        '--user-data-dir="C:\\temp\\edge-debug"'
+    ])
+    print("Presione cualquier tecla cuando el navegador este listo...")
+    msvcrt.getch()
+
 print("Continuando...\n")
 
 # === CONFIG ===
@@ -327,7 +338,8 @@ def main():
         print(f"Resultado guardado en: {SALIDA_JSON}")
 
     finally:
-        driver.quit()
+        if not navegador_ya_abierto:
+            driver.quit()
 
 
 if __name__ == "__main__":
