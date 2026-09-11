@@ -458,10 +458,10 @@ def editar_tickets(resultados):
         # Frame + Click Actualizar + Click Editar con validación y fallback XPath
         try:
             seleccionar_iframe(driver, "pwa-frame", timeout=10)
-            time.sleep(2)
+            time.sleep(4)
 
-            click_con_fallback(driver, 'button[title="Actualizar"], button[aria-label="Actualizar"], button[automationid="1094719563"]', XPATH_ACTUALIZAR, "Actualizar", timeout=10)
-            time.sleep(6)
+            #click_con_fallback(driver, 'button[title="Actualizar"], button[aria-label="Actualizar"], button[automationid="1094719563"]', XPATH_ACTUALIZAR, "Actualizar", timeout=10)
+            #time.sleep(6)
 
             click_con_fallback(driver, 'button[automationid="1094718633"], button[title="Editar"], button[aria-label="Editar"]', XPATH_EDITAR, "Editar", timeout=10)
             time.sleep(3)
@@ -525,7 +525,7 @@ def editar_tickets(resultados):
             categoria_resolucion.send_keys("INFRAESTRUCTURA")
             time.sleep(1)
             categoria_resolucion.clear()
-            categoria_resolucion.send_keys("INFRAESTRUCTURA > AFECTACION TEMPORAL > POR APLICATIVO DEPENDIENTE")
+            categoria_resolucion.send_keys("INFRAESTRUCTURA > ANALIZAR > LOG")
             time.sleep(1)
             categoria_resolucion.send_keys(Keys.ENTER)
             print("3. Categoria_resolucion configurada")
@@ -534,7 +534,7 @@ def editar_tickets(resultados):
             time.sleep(1)
             categoria_resolucion.send_keys(Keys.ENTER)
             categoria_producto_resolucion.clear()
-            categoria_producto_resolucion.send_keys("Observabilidad > No Productivo > Aplicacion con recursos saturados")
+            categoria_producto_resolucion.send_keys("Observabilidad > Productivo > Base de datos con evento inesperado")
             time.sleep(1)
             categoria_producto_resolucion.send_keys(Keys.ENTER)
             print("4. Categoria_producto_resolucion configurada")

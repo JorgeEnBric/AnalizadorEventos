@@ -2,6 +2,7 @@ import subprocess
 import requests
 import time
 import os
+import re
 
 LLAMA_SERVER = os.path.join(os.path.dirname(__file__), "llama-b10182-bin-win-cpu-x64", "llama-server.exe")
 MODELO = os.path.join(os.path.dirname(__file__), "gemma-2-2b-it-q4_k_m", "gemma-2-2b-it-q4_k_m.gguf")
@@ -58,21 +59,32 @@ def detener_servidor():
 
 
 def generar_resumen(descripcion):
+    metadatos = []
+    for patron in [r"Node name:\s*(.+)", r"IP address:\s*(.+)", r"Machine type:\s*(.+)", r"Application:\s*(.+)"]:
+        m = re.search(patron, descripcion, re.IGNORECASE)
+        if m:
+            metadatos.append(m.group(0).strip())
+
+    match_details = re.search(r"Details:\s*", descripcion, re.IGNORECASE)
+    details = descripcion[match_details.end():] if match_details else ""
+
+    descripcion = "\n".join(metadatos) + "\n\n" + details if metadatos else details
+
     prompt = (
         "<start_of_turn>user\n"
         "Genera UN nombre corto para un ticket de incidente de TI.\n\n"
-        "FORMATO OBLIGATORIO (exactamente asi):\n"
-        "[entidad_o_bd] Descripcion del problema - Componente\n\n"
+        "FORMATO OBLIGATORIO:\n"
+        "[componente] [aplicacion_o_servidor] Descripcion del problema\n\n"
         "REGLAS:\n"
-        "1. Los corchetes [] DEBEN contener: el nombre exacto de la entidad (ej: clusterbogp81), "
-        "o la base de datos (ej: OIPA, PDNIMAGE), o el servidor. SIEMPRE entre corchetes.\n"
-        "2. Despues de los corchetes: descripcion corta del problema (max 40 chars)\n"
-        "3. Si hay un componente/servidor mencionado, agregarlo despues de un guion\n"
-        "4. Maximo 80 caracteres total\n"
-        "5. Ejemplos correctos:\n"
-        "   [clusterbogp81] Global Cache Sync Lento - srp8bdp04\n"
-        "   [OIPA] Tablespace OMESPACE al 98%% - srv-oracle-03\n"
-        "   [PDNIMAGE] Bloqueo de datos por transacciones\n\n"
+        "1. Primer corchete []: componente específico mencionado en Details (ej: DGMDEPOS_FLASH, DGATEP_DATA3)\n"
+        "2. Si el campo 'Application' dice algo como 'ORACLE (SN) MDEPOS', usar solo 'MDEPOS' en segundo corchete\n"
+        "3. Si NO hay Application, usar el Node name en segundo corchete\n"
+        "4. Después de los corchetes: descripción corta del problema (Free Space, Cache, Bloqueo, etc.)\n"
+        "5. Maximo 80 caracteres total\n"
+        "6. Ejemplos:\n"
+        "   Application: ORACLE (SN) MDEPOS + componente DGMDEPOS_FLASH → [DGMDEPOS_FLASH] [MDEPOS] Free Space\n"
+        "   Application: ORACLE (SN) ATEP + componente DGATEP_DATA3 → [DGATEP_DATA3] [ATEP] Free Space\n"
+        "   Sin Application, node epsorcbdp05.suramericana.com.co → [DGMDEPOS_FLASH] [epsorcbdp05.suramericana.com.co] Free Space\n\n"
         "Solo responde con el nombre, nada mas.\n\n"
         f"Descripcion del ticket:\n{descripcion[:1000]}\n\n"
         "Nombre:<end_of_turn>\n"
