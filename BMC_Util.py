@@ -312,12 +312,6 @@ def ejecutar(crqs):
             pattern = r"\b(?:%s)\b" % "|".join(map(re.escape, bases_de_datos))
             match = re.search(pattern, descripcion, re.IGNORECASE)
             bd = "["+ match.group(0).strip().upper() + "]" if match else ""
-
-            categoria = (
-                        data.get("Categoría de producto de resolución", "").split("&gt;")[-1].strip()
-                        if data.get("Categoría de producto de resolución", "") != "Nada establecido"
-                        else ""
-                    )
             
             alertaGG = (
                 "Goldengate Alert"
@@ -326,7 +320,6 @@ def ejecutar(crqs):
                 else ""
             )
 
-            
 
             name_parts = [
                 (
@@ -381,12 +374,8 @@ def ejecutar(crqs):
                 
                 (
                     filesystem or ""
-                ),                                 
-                (
-                    
-                    "- " + categoria if categoria else ""
-
-                )
+                )                                
+             
                
             ]
             data["NameResumen"] = " ".join(filter(None, name_parts))+ "."
@@ -463,7 +452,7 @@ def editar_tickets(resultados):
             #click_con_fallback(driver, 'button[title="Actualizar"], button[aria-label="Actualizar"], button[automationid="1094719563"]', XPATH_ACTUALIZAR, "Actualizar", timeout=10)
             #time.sleep(6)
 
-            click_con_fallback(driver, 'button[automationid="1094718633"], button[title="Editar"], button[aria-label="Editar"]', XPATH_EDITAR, "Editar", timeout=10)
+            click_con_fallback(driver, 'button[automationid="1094718633"], button[title="Editar"], button[aria-label="Editar"]', XPATH_EDITAR, "Editar", timeout=20)
             time.sleep(3)
         except Exception as e:
             raise RuntimeError(f"Error al hacer click en Actualizar/Editar: {e}")
