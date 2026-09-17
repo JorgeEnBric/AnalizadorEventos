@@ -4,9 +4,39 @@ from selenium.webdriver.edge.options import Options
 from selenium.webdriver.support.ui import WebDriverWait
 from selenium.webdriver.common.keys import Keys
 from selenium.webdriver.support import expected_conditions as EC
+from selenium.common.exceptions import TimeoutException
 import time
 import json
 import re
+import winsound
+import msvcrt
+import llm_client
+
+
+def beep_alerta():
+    winsound.Beep(1000, 400)
+    time.sleep(0.15)
+    winsound.Beep(1000, 400)
+
+
+def esperar_elemento(driver, by, valor, timeout=10):
+    start = time.time()
+    alerta_emitida = False
+    while time.time() - start < timeout:
+        try:
+            el = driver.find_element(by, valor)
+            if el.is_displayed() and el.is_enabled():
+                return el
+        except:
+            pass
+        if not alerta_emitida and (time.time() - start) >= 10:
+            print("  [ALERTA] Elemento no encontrado >10s - revisar pantalla")
+            beep_alerta()
+            print("  Presione cualquier tecla para continuar...")
+            msvcrt.getch()
+            alerta_emitida = True
+        time.sleep(0.5)
+    raise TimeoutException(f"Elemento no encontrado en {timeout}s")
 
 labels_to_find = ["Descripción", "Categoría de producto de resolución"]
 bases_de_datos = ["PAGOEXPRESS", "OIPA","DATABRICKS", "SURA_DR", "TERADATA", "DR", "OIPAVIDALABSAT","ATEP","BODSUITE",
@@ -89,14 +119,14 @@ def seleccionar_iframe(driver, view_id="pwa-frame", timeout=20):
         raise RuntimeError(f"No se pudo seleccionar iframe {view_id}: {e}")
 def click_con_fallback(driver, css_selector, xpath, nombre, timeout=10):
     try:
-        btn = WebDriverWait(driver, timeout).until(EC.element_to_be_clickable((By.CSS_SELECTOR, css_selector)))
+        btn = esperar_elemento(driver, By.CSS_SELECTOR, css_selector, timeout=timeout)
         btn.click()
         print(f"  Click en {nombre} (CSS)")
         return btn
     except Exception as e_css:
         print(f"  [WARN] {nombre} CSS falló: {e_css} -> probando XPath")
         try:
-            btn = WebDriverWait(driver, timeout).until(EC.element_to_be_clickable((By.XPATH, xpath)))
+            btn = esperar_elemento(driver, By.XPATH, xpath, timeout=timeout)
             btn.click()
             print(f"  Click en {nombre} (XPath)")
             return btn
@@ -197,9 +227,7 @@ def ejecutar(crqs):
         except Exception as e:
             raise RuntimeError(f"Error al hacer click en Actualizar/Editar: {e}")
         try:
-            input_resumen = WebDriverWait(driver, 25).until(
-                EC.element_to_be_clickable((By.CSS_SELECTOR, 'input[arial-label="Resumen"], input[placeholder="Resumen"], input[testid="1000000000"]'))
-            )
+            input_resumen = esperar_elemento(driver, By.CSS_SELECTOR, 'input[arial-label="Resumen"], input[placeholder="Resumen"], input[testid="1000000000"]', timeout=25)
             input_resumen.clear()
             input_resumen.send_keys(name_resumen)
             print(f"  Resumen escrito: {name_resumen}")
@@ -207,9 +235,7 @@ def ejecutar(crqs):
         except Exception as e:
             raise RuntimeError(f"Error al escribir resumen: {e}")
         try:
-            btn_guardar = WebDriverWait(driver, 20).until(
-                EC.element_to_be_clickable((By.CSS_SELECTOR, 'button[title="Guardar ticket"], button[title="Save"]'))
-            )
+            btn_guardar = esperar_elemento(driver, By.CSS_SELECTOR, 'button[title="Guardar ticket"], button[title="Save"]', timeout=20)
             btn_guardar.click()
             print("  Click en Guardar ticket")
             time.sleep(10)
@@ -286,12 +312,6 @@ def ejecutar(crqs):
             pattern = r"\b(?:%s)\b" % "|".join(map(re.escape, bases_de_datos))
             match = re.search(pattern, descripcion, re.IGNORECASE)
             bd = "["+ match.group(0).strip().upper() + "]" if match else ""
-
-            categoria = (
-                        data.get("Categoría de producto de resolución", "").split("&gt;")[-1].strip()
-                        if data.get("Categoría de producto de resolución", "") != "Nada establecido"
-                        else ""
-                    )
             
             alertaGG = (
                 "Goldengate Alert"
@@ -300,7 +320,6 @@ def ejecutar(crqs):
                 else ""
             )
 
-            
 
             name_parts = [
                 (
@@ -355,20 +374,28 @@ def ejecutar(crqs):
                 
                 (
                     filesystem or ""
-                ),                                 
-                (
-                    
-                    "- " + categoria if categoria else ""
-
-                )
+                )                                
+             
                
             ]
             data["NameResumen"] = " ".join(filter(None, name_parts))+ "."
             if len(data["NameResumen"]) > 98:
                 data["NameResumen"] = data["NameResumen"][:98] + "."
-            if len(data["NameResumen"].strip()) < 10:
-                print(f"  [WARN] NameResumen '{data['NameResumen']}' <10 chars -> fallback 'Database - Evento/Incidente sin especificar.'")
-                data["NameResumen"] = "Database - Evento/Incidente sin especificar."
+
+            espacios = data["NameResumen"].count(" ")
+            if len(data["NameResumen"].strip()) < 10 or espacios < 3:
+                print(f"  [WARN] NameResumen incompleto ({espacios} espacios), consultando Gemma...")
+                try:
+                    resumen_ia = llm_client.generar_resumen(descripcion)
+                    if resumen_ia and len(resumen_ia.strip()) >= 10:
+                        data["NameResumen"] = resumen_ia[:98] + "."
+                        print(f"  [IA] Nombre generado: {data['NameResumen']}")
+                    else:
+                        print(f"  [IA] Respuesta invalida, usando fallback")
+                        data["NameResumen"] = "Database - Evento/Incidente sin especificar."
+                except Exception as e:
+                    print(f"  [ERROR] IA fallo: {e} -> usando fallback")
+                    data["NameResumen"] = "Database - Evento/Incidente sin especificar."
 
             all_results.append(data)
             print(f"  {len(elements)} campos extraidos | NameResumen: {data['NameResumen']}")
@@ -413,28 +440,26 @@ def editar_tickets(resultados):
         # Esta funcion asume que driver ya navego a url y ClickDialogo ya fue ejecutado fuera,
         # pero por compatibilidad si se llama directamente tambien navega.
         # Ahora es fail-fast: cada paso critico lanza RuntimeError para activar reintento
-        if not name_resumen or len(name_resumen.strip()) < 10:
-            print(f"  [WARN] name_resumen '{name_resumen}' <10 chars -> fallback 'Database - Evento/Incidente sin especificar.'")
+        if not name_resumen or len(name_resumen.strip()) < 10 or name_resumen.count(" ") < 3:
+            print(f"  [WARN] name_resumen '{name_resumen}' incompleto -> fallback")
             name_resumen = "Database - Evento/Incidente sin especificar."
         print(f"  Intento {intento}/{MAX_RETRIES} - Iniciando edicion")
         # Frame + Click Actualizar + Click Editar con validación y fallback XPath
         try:
             seleccionar_iframe(driver, "pwa-frame", timeout=10)
-            time.sleep(2)
+            time.sleep(4)
 
-            click_con_fallback(driver, 'button[title="Actualizar"], button[aria-label="Actualizar"], button[automationid="1094719563"]', XPATH_ACTUALIZAR, "Actualizar", timeout=10)
+            #click_con_fallback(driver, 'button[title="Actualizar"], button[aria-label="Actualizar"], button[automationid="1094719563"]', XPATH_ACTUALIZAR, "Actualizar", timeout=10)
+            #time.sleep(6)
+
+            click_con_fallback(driver, 'button[automationid="1094718633"], button[title="Editar"], button[aria-label="Editar"]', XPATH_EDITAR, "Editar", timeout=20)
             time.sleep(3)
-
-            click_con_fallback(driver, 'button[automationid="1094718633"], button[title="Editar"], button[aria-label="Editar"]', XPATH_EDITAR, "Editar", timeout=10)
-            time.sleep(5)
         except Exception as e:
             raise RuntimeError(f"Error al hacer click en Actualizar/Editar: {e}")
 
         # Input Resumen
         try:
-            input_resumen = WebDriverWait(driver, 25).until(
-                EC.element_to_be_clickable((By.CSS_SELECTOR, 'input[arial-label="Resumen"], input[placeholder="Resumen"], input[testid="1000000000"]'))
-            )
+            input_resumen = esperar_elemento(driver, By.CSS_SELECTOR, 'input[arial-label="Resumen"], input[placeholder="Resumen"], input[testid="1000000000"]', timeout=25)
             input_resumen.clear()
             input_resumen.send_keys(name_resumen)
             print(f"  Resumen escrito: {name_resumen}")
@@ -443,16 +468,12 @@ def editar_tickets(resultados):
             raise RuntimeError(f"Error al escribir resumen: {e}")
         #Stage: En curso
         try:
-            btn_estado = WebDriverWait(driver, 25).until(
-                EC.element_to_be_clickable((By.CSS_SELECTOR, 'button[aria-label="Estado"], button[name="ar7"], button[data-testid="rx-select-330_button"]'))
-            )
+            btn_estado = esperar_elemento(driver, By.CSS_SELECTOR, 'button[aria-label="Estado"], button[name="ar7"], button[data-testid="rx-select-330_button"]', timeout=25)
             btn_estado.click()
             print("  Click en lista desplegable Estado")
             time.sleep(1)
 
-            btn_en_curso = WebDriverWait(driver, 10).until(
-                EC.element_to_be_clickable((By.CSS_SELECTOR, 'button[data-testid^="rx-select-"][data-testid$="_item-2"]'))
-            )
+            btn_en_curso = esperar_elemento(driver, By.CSS_SELECTOR, 'button[data-testid^="rx-select-"][data-testid$="_item-2"]', timeout=10)
             btn_en_curso.click()
             print("  Seleccionado: En curso")
             time.sleep(1)
@@ -493,7 +514,7 @@ def editar_tickets(resultados):
             categoria_resolucion.send_keys("INFRAESTRUCTURA")
             time.sleep(1)
             categoria_resolucion.clear()
-            categoria_resolucion.send_keys("INFRAESTRUCTURA > AFECTACION TEMPORAL > POR APLICATIVO DEPENDIENTE")
+            categoria_resolucion.send_keys("INFRAESTRUCTURA > ANALIZAR > LOG")
             time.sleep(1)
             categoria_resolucion.send_keys(Keys.ENTER)
             print("3. Categoria_resolucion configurada")
@@ -502,7 +523,7 @@ def editar_tickets(resultados):
             time.sleep(1)
             categoria_resolucion.send_keys(Keys.ENTER)
             categoria_producto_resolucion.clear()
-            categoria_producto_resolucion.send_keys("Observabilidad > No Productivo > Aplicacion con recursos saturados")
+            categoria_producto_resolucion.send_keys("Observabilidad > Productivo > Base de datos con evento inesperado")
             time.sleep(1)
             categoria_producto_resolucion.send_keys(Keys.ENTER)
             print("4. Categoria_producto_resolucion configurada")
@@ -510,9 +531,7 @@ def editar_tickets(resultados):
             raise RuntimeError(f"Error al configurar categorias: {e}")
         #Save
         try:
-            btn_guardar = WebDriverWait(driver, 10).until(
-                EC.element_to_be_clickable((By.CSS_SELECTOR, 'button[title="Guardar ticket"], button[title="Save"]'))
-            )
+            btn_guardar = esperar_elemento(driver, By.CSS_SELECTOR, 'button[title="Guardar ticket"], button[title="Save"]', timeout=10)
             btn_guardar.click()
             print("  Click en Guardar ticket")
             time.sleep(5)
@@ -551,9 +570,7 @@ def editar_tickets(resultados):
                     click_con_fallback(driver, 'button[automationid="1094718633"], button[title="Editar"], button[aria-label="Editar"]', XPATH_EDITAR, "Editar (Resuelto)", timeout=10)
                     time.sleep(5)
                     
-                    input_resumen = WebDriverWait(driver, 25).until(
-                        EC.element_to_be_clickable((By.CSS_SELECTOR, 'input[arial-label="Resumen"], input[placeholder="Resumen"], input[testid="1000000000"]'))
-                    )
+                    input_resumen = esperar_elemento(driver, By.CSS_SELECTOR, 'input[arial-label="Resumen"], input[placeholder="Resumen"], input[testid="1000000000"]', timeout=25)
                     resumen_actual = input_resumen.get_attribute("value") or ""
                     if len(resumen_actual.strip()) < 10:
                         print(f"  [WARN] resumen_actual '{resumen_actual}' <10 chars -> fallback 'Database - Evento/Incidente sin especificar.'")
@@ -563,9 +580,7 @@ def editar_tickets(resultados):
                     print(f"\033[34m  Resumen actualizado: Resolved: {resumen_actual}\033[0m")
                     time.sleep(2)
                     
-                    btn_guardar2 = WebDriverWait(driver, 10).until(
-                        EC.element_to_be_clickable((By.CSS_SELECTOR, 'button[title="Guardar ticket"], button[title="Save"]'))
-                    )
+                    btn_guardar2 = esperar_elemento(driver, By.CSS_SELECTOR, 'button[title="Guardar ticket"], button[title="Save"]', timeout=10)
                     btn_guardar2.click()
                     print("  Click en Guardar ticket (Resuelto)")
                     time.sleep(5)
