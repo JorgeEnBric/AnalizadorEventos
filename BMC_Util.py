@@ -22,7 +22,8 @@ def beep_alerta():
 
 def esperar_elemento(driver, by, valor, timeout=15):
     start = time.time()
-    alerta_emitida = False
+    alertas_emitidas = 0
+    max_alertas = 3
     while time.time() - start < timeout:
         try:
             el = driver.find_element(by, valor)
@@ -30,12 +31,15 @@ def esperar_elemento(driver, by, valor, timeout=15):
                 return el
         except:
             pass
-        if not alerta_emitida and (time.time() - start) >= 15:
-            print("  [ALERTA] Elemento no encontrado >15s - revisar pantalla")
+        tiempo_transcurrido = time.time() - start
+        if alertas_emitidas < max_alertas and tiempo_transcurrido >= 15 * (alertas_emitidas + 1):
+            print(f"  [ALERTA {alertas_emitidas+1}/{max_alertas}] Elemento no encontrado ({int(tiempo_transcurrido)}s)")
             beep_alerta()
             print("  Presione cualquier tecla para continuar...")
+            while msvcrt.kbhit():
+                msvcrt.getch()
             msvcrt.getch()
-            alerta_emitida = True
+            alertas_emitidas += 1
         time.sleep(0.5)
     raise TimeoutException(f"Elemento no encontrado en {timeout}s")
 
@@ -301,7 +305,7 @@ def ejecutar(crqs):
                 data["es_duplicado"] = False
 
             db_incidentes.registrar_incidente(
-                data.get("tarea", ""), componente, problema, data["NameResumen"], data["es_duplicado"]
+                data.get("tarea", ""), componente, problema, data["NameResumen"], data["es_duplicado"], descripcion
             )
 
             all_results.append(data)

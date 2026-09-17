@@ -14,6 +14,7 @@ def init_db():
             componente TEXT,
             problema TEXT,
             name_resumen TEXT,
+            descripcion_completa TEXT,
             es_duplicado INTEGER DEFAULT 0,
             fecha TIMESTAMP DEFAULT CURRENT_TIMESTAMP
         )
@@ -56,11 +57,11 @@ def es_duplicado(componente, problema):
     return row is not None
 
 
-def registrar_incidente(ticket_id, componente, problema, name_resumen, es_dup):
+def registrar_incidente(ticket_id, componente, problema, name_resumen, es_dup, descripcion_completa=""):
     conn = sqlite3.connect(DB_PATH)
     conn.execute(
-        "INSERT INTO incidentes (ticket_id, componente, problema, name_resumen, es_duplicado) VALUES (?, ?, ?, ?, ?)",
-        (ticket_id, componente, problema, name_resumen, 1 if es_dup else 0)
+        "INSERT INTO incidentes (ticket_id, componente, problema, name_resumen, descripcion_completa, es_duplicado) VALUES (?, ?, ?, ?, ?, ?)",
+        (ticket_id, componente, problema, name_resumen, descripcion_completa, 1 if es_dup else 0)
     )
     conn.commit()
     conn.close()

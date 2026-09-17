@@ -73,6 +73,8 @@ def generar_resumen(descripcion):
     prompt = (
         "<start_of_turn>user\n"
         "Genera UN nombre corto para un ticket de incidente de TI.\n\n"
+        "IMPORTANTE: NO copies ni uses nombres de tickets anteriores. "
+        "Genera un nombre NUEVO basado ÚNICAMENTE en la descripción provista.\n\n"
         "FORMATO OBLIGATORIO:\n"
         "[componente] [aplicacion_o_servidor] Descripcion del problema\n\n"
         "REGLAS:\n"
@@ -106,7 +108,15 @@ def generar_resumen(descripcion):
         resp.raise_for_status()
         resultado = resp.json().get("content", "").strip()
         resultado = resultado.strip('"').strip("'").strip(".")
-        return resultado if len(resultado) >= 5 else None
+        
+        if not resultado or len(resultado) < 5:
+            return None
+        
+        if not resultado.startswith("["):
+            print(f"  [LLM] Formato invalido (no empieza con [): {resultado[:50]}")
+            return None
+        
+        return resultado if len(resultado) <= 98 else resultado[:98]
     except Exception as e:
         print(f"[LLM] Error en inferencia: {e}")
         return None
