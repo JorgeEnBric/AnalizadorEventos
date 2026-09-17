@@ -4,3 +4,5 @@ llama-b10182-bin-win-cpu-x64
 ggml-base.bin
 *.json
 *.pyc
+*.db
+NombresNuevos.json

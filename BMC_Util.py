@@ -11,6 +11,7 @@ import re
 import winsound
 import msvcrt
 import llm_client
+import db_incidentes
 
 
 def beep_alerta():
@@ -19,7 +20,7 @@ def beep_alerta():
     winsound.Beep(1000, 400)
 
 
-def esperar_elemento(driver, by, valor, timeout=10):
+def esperar_elemento(driver, by, valor, timeout=15):
     start = time.time()
     alerta_emitida = False
     while time.time() - start < timeout:
@@ -29,8 +30,8 @@ def esperar_elemento(driver, by, valor, timeout=10):
                 return el
         except:
             pass
-        if not alerta_emitida and (time.time() - start) >= 10:
-            print("  [ALERTA] Elemento no encontrado >10s - revisar pantalla")
+        if not alerta_emitida and (time.time() - start) >= 15:
+            print("  [ALERTA] Elemento no encontrado >15s - revisar pantalla")
             beep_alerta()
             print("  Presione cualquier tecla para continuar...")
             msvcrt.getch()
@@ -270,132 +271,38 @@ def ejecutar(crqs):
             
             
             descripcion = data.get("Descripción", "")
-            match = re.search(r"\)\((.*?)\)\s*-", descripcion)
-            mensaje_linea1 = match.group(1) if match else ""
-            diskgroup = f"[{match.group(1).split(',')[0]}]" if match else ""
 
-            
-            match = re.search(
-                r"ha alcanzado el\s+(.*?)\,\s*superó",
-                descripcion,
-                re.IGNORECASE
-            )
-            filesystem = match.group(1).strip() if match else ""
-            
-            match = re.search(
-                r"El componente\s+(.*?)\s+en el servidor",
-                data.get("Descripción", "")
-            )
-            detailsComponente = match.group(1) if match else ""
-            
-            match = re.search(
-                r"(response time\s+.*?\s+baseline)",
-                data.get("Descripción", "")
-            )
-            responseTime = match.group(1).capitalize() if match else ""
-            
-            match = re.search(
-                r"Message:\s*Dynatrace\s+P-\d+\s*-\s*(.+)",
-                descripcion,
-                re.IGNORECASE
-            )
-
-            dynatrace = match.group(1).strip() if match else ""
-
-            # URL Solarwinds exporto la URL
             match = re.search(r"URL\s*:\s*(https?://[^\s]+)", descripcion)
             url_solarwinds = match.group(1) if match else ""
             print(f"URL Solarwinds: {url_solarwinds}")
             data["URL_Solarwinds"] = url_solarwinds
 
-            #Escaneo de nombres de bases de datos
-            pattern = r"\b(?:%s)\b" % "|".join(map(re.escape, bases_de_datos))
-            match = re.search(pattern, descripcion, re.IGNORECASE)
-            bd = "["+ match.group(0).strip().upper() + "]" if match else ""
-            
-            alertaGG = (
-                "Goldengate Alert"
-                if "Se ha detectado un comportamiento inesperado con Goldengate"
-                in data.get("Descripción", "")
-                else ""
-            )
-
-
-            name_parts = [
-                (
-                    bd or ""
-                ),
-                (
-                    alertaGG
-                ),
-                (
-                    dynatrace
-                ),
-                (
-                    " ".join(
-                        data.get("Descripción", "")
-                            .split("Afectacion general:", 1)[-1]
-                            .splitlines()[0]
-                            .strip()
-                            .split()[:4]
-                    )
-                    if "Afectacion general:" in data.get("Descripción", "")
-                    else ""
-                ),          
-                (
-                    f"[{' '.join(data.get('Descripción', '').split('Application: ORACLE DATABASE')[-1].strip().split()[:2])}]"
-                    if "Application: ORACLE DATABASE" in data.get("Descripción", "")
-                    and data.get("Descripción", "").split("Application: ORACLE DATABASE")[-1].strip()
-                    else ""
-                ),
-                (
-                    responseTime or ""
-                ),  
-                (
-                    detailsComponente or ""
-                ),    
-                (   
-                    diskgroup
-                    or (
-                        data.get("Descripción", "")
-                            .split("Component: Alert -", 1)[-1]
-                            .splitlines()[0]
-                            .strip()
-                        if "Component: Alert -" in data.get("Descripción", "")
-                        else ""
-                    )
-                ),
-                (
-                    f"[{data.get('Descripción', '').split('Node name:')[-1].strip().split()[0]}]"
-                    if "Node name:" in data.get("Descripción", "")
-                    and data.get("Descripción", "").split("Node name:")[-1].strip()
-                    else ""
-                ), 
-                
-                (
-                    filesystem or ""
-                )                                
-             
-               
-            ]
-            data["NameResumen"] = " ".join(filter(None, name_parts))+ "."
-            if len(data["NameResumen"]) > 98:
-                data["NameResumen"] = data["NameResumen"][:98] + "."
-
-            espacios = data["NameResumen"].count(" ")
-            if len(data["NameResumen"].strip()) < 10 or espacios < 3:
-                print(f"  [WARN] NameResumen incompleto ({espacios} espacios), consultando Gemma...")
-                try:
-                    resumen_ia = llm_client.generar_resumen(descripcion)
-                    if resumen_ia and len(resumen_ia.strip()) >= 10:
-                        data["NameResumen"] = resumen_ia[:98] + "."
-                        print(f"  [IA] Nombre generado: {data['NameResumen']}")
-                    else:
-                        print(f"  [IA] Respuesta invalida, usando fallback")
-                        data["NameResumen"] = "Database - Evento/Incidente sin especificar."
-                except Exception as e:
-                    print(f"  [ERROR] IA fallo: {e} -> usando fallback")
+            print(f"  Consultando Gemma para generar nombre...")
+            try:
+                resumen_ia = llm_client.generar_resumen(descripcion)
+                if resumen_ia and len(resumen_ia.strip()) >= 5:
+                    data["NameResumen"] = resumen_ia[:98]
+                    if not data["NameResumen"].endswith("."):
+                        data["NameResumen"] += "."
+                    print(f"  [IA] Nombre generado: {data['NameResumen']}")
+                else:
+                    print(f"  [IA] Respuesta invalida, usando fallback")
                     data["NameResumen"] = "Database - Evento/Incidente sin especificar."
+            except Exception as e:
+                print(f"  [ERROR] IA fallo: {e} -> usando fallback")
+                data["NameResumen"] = "Database - Evento/Incidente sin especificar."
+
+            componente, problema = db_incidentes.extraer_componente_problema(data["NameResumen"])
+            if db_incidentes.es_duplicado(componente, problema):
+                data["NameResumen"] = "[DUPLICADO] " + data["NameResumen"]
+                data["es_duplicado"] = True
+                print(f"  [DUPLICADO] Detectado: mismo componente '{componente}' + problema '{problema}'")
+            else:
+                data["es_duplicado"] = False
+
+            db_incidentes.registrar_incidente(
+                data.get("tarea", ""), componente, problema, data["NameResumen"], data["es_duplicado"]
+            )
 
             all_results.append(data)
             print(f"  {len(elements)} campos extraidos | NameResumen: {data['NameResumen']}")

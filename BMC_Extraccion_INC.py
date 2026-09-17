@@ -8,6 +8,9 @@ import os
 
 sys.path.insert(0, os.path.dirname(__file__))
 
+import db_incidentes
+db_incidentes.init_db()
+
 options = Options()
 options.add_experimental_option("debuggerAddress", "localhost:9222")
 driver = webdriver.Edge(options=options)

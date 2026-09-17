@@ -23,7 +23,7 @@ def beep_alerta():
     winsound.Beep(1000, 400)
 
 
-def esperar_elemento(driver, by, valor, timeout=10):
+def esperar_elemento(driver, by, valor, timeout=15):
     start = time.time()
     alerta_emitida = False
     while time.time() - start < timeout:
@@ -33,8 +33,8 @@ def esperar_elemento(driver, by, valor, timeout=10):
                 return el
         except:
             pass
-        if not alerta_emitida and (time.time() - start) >= 10:
-            print("  [ALERTA] Elemento no encontrado >10s - revisar pantalla")
+        if not alerta_emitida and (time.time() - start) >= 15:
+            print("  [ALERTA] Elemento no encontrado >15s - revisar pantalla")
             beep_alerta()
             print("  Presione cualquier tecla para continuar...")
             msvcrt.getch()
