@@ -56,6 +56,7 @@ BASE_CONSOLA_URL = "https://surasoporteti-smartit.onbmc.com/smartit/app/#/"
 XPATH_ACTUALIZAR = '/html/body/smt-root/div/smt-form/form/div/smt-flow-panel-field[1]/div/div/div/smt-flow-panel-field/div/div/div[1]/smt-flow-panel-field/div/div/div[1]/smt-view-field/div/div/div/smt-form/form/div/smt-flow-panel-field/div/div/div/smt-flow-panel-field/div/div/div/smt-flow-panel-field/div/div/div[1]/smt-flow-panel-field/div/div/div[2]/smt-flow-panel-field/div/div/div[8]/smt-button/button'
 XPATH_EDITAR = '/html/body/smt-root/div/smt-form/form/div/smt-flow-panel-field[1]/div/div/div/smt-flow-panel-field/div/div/div[1]/smt-flow-panel-field/div/div/div[1]/smt-view-field/div/div/div/smt-form/form/div/smt-flow-panel-field/div/div/div/smt-flow-panel-field/div/div/div/smt-flow-panel-field/div/div/div[1]/smt-flow-panel-field/div/div/div[2]/smt-flow-panel-field/div/div/div[10]/smt-button/button'
 HEADLESS = False  # Flag para probar headless: True = sin ventana, False = con debuggerAddress
+DUPLICADOS_HABILITADOS = False  # Flag para habilitar/deshabilitar detección de duplicados
 def crear_driver():
     options = Options()
     if HEADLESS:
@@ -255,8 +256,8 @@ def ejecutar(crqs):
         for i, crq in enumerate(crqs):
             url = crq["URL"]
             driver.get(url)
-            print(f"\n[{i+1}] Esperando 15 segundos para que cargue el contenido...")
-            time.sleep(15)
+            print(f"\n[{i+1}] Esperando 6 segundos para que cargue el contenido...")
+            time.sleep(6)
 
             try:
                 driver.switch_to.frame("pwa-frame")
@@ -283,8 +284,18 @@ def ejecutar(crqs):
 
             print(f"  Consultando Gemma para generar nombre...")
             try:
-                resumen_ia = llm_client.generar_resumen(descripcion)
-                if resumen_ia and len(resumen_ia.strip()) >= 5:
+                match_comp = re.search(r"\((\w+),", descripcion)
+                if not match_comp:
+                    match_comp = re.search(r"\b(DG\w+)\b", descripcion)
+                comp_ctx = match_comp.group(1) if match_comp else ""
+
+                match_app = re.search(r"Application:\s*ORACLE\s*\(SN\)\s*(\w+)", descripcion, re.IGNORECASE)
+                if not match_app:
+                    match_app = re.search(r"Node name:\s*(.+)", descripcion, re.IGNORECASE)
+                app_ctx = match_app.group(1).strip() if match_app else ""
+
+                resumen_ia = llm_client.generar_resumen(descripcion, componente_extraido=comp_ctx, app_extraida=app_ctx)
+                if resumen_ia and len(resumen_ia.strip()) >= 3:
                     data["NameResumen"] = resumen_ia[:98]
                     if not data["NameResumen"].endswith("."):
                         data["NameResumen"] += "."
@@ -296,8 +307,29 @@ def ejecutar(crqs):
                 print(f"  [ERROR] IA fallo: {e} -> usando fallback")
                 data["NameResumen"] = "Database - Evento/Incidente sin especificar."
 
+            match_details = re.search(r"Details:\s*", descripcion, re.IGNORECASE)
+            if match_details:
+                detalle_parte = descripcion[:match_details.start()].strip()
+                mensaje_parte = descripcion[match_details.end():].strip()
+            else:
+                detalle_parte = descripcion.strip()
+                mensaje_parte = ""
+
+            print(f"\033[3m")
+            print(f"  ┌─ Detalle:")
+            for linea in detalle_parte.split('\n'):
+                if linea.strip():
+                    print(f"  │ {linea.strip()}")
+            print(f"  └─────────────────────────────")
+            print(f"  ┌─ Mensaje:")
+            for linea in mensaje_parte.split('\n'):
+                if linea.strip():
+                    print(f"  │ {linea.strip()}")
+            print(f"  └─────────────────────────────\033[0m")
+            print(f"  \033[32mLLM interpretó: {data['NameResumen']}\033[0m")
+
             componente, problema = db_incidentes.extraer_componente_problema(data["NameResumen"])
-            if db_incidentes.es_duplicado(componente, problema):
+            if DUPLICADOS_HABILITADOS and db_incidentes.es_duplicado(componente, problema):
                 data["NameResumen"] = "[DUPLICADO] " + data["NameResumen"]
                 data["es_duplicado"] = True
                 print(f"  [DUPLICADO] Detectado: mismo componente '{componente}' + problema '{problema}'")
@@ -351,7 +383,7 @@ def editar_tickets(resultados):
         # Esta funcion asume que driver ya navego a url y ClickDialogo ya fue ejecutado fuera,
         # pero por compatibilidad si se llama directamente tambien navega.
         # Ahora es fail-fast: cada paso critico lanza RuntimeError para activar reintento
-        if not name_resumen or len(name_resumen.strip()) < 10 or name_resumen.count(" ") < 3:
+        if not name_resumen or len(name_resumen.strip()) < 5:
             print(f"  [WARN] name_resumen '{name_resumen}' incompleto -> fallback")
             name_resumen = "Database - Evento/Incidente sin especificar."
         print(f"  Intento {intento}/{MAX_RETRIES} - Iniciando edicion")
@@ -505,8 +537,28 @@ def editar_tickets(resultados):
         for i, item in enumerate(resultados):
             url = item["URL"]
             name_resumen = item["NameResumen"]
+            resumen_actual = item.get("ResumenActual", "")
             tarea = item.get("tarea", "N/A")
-            print(f"\n[{i+1}] Editando: {tarea} en {url}")
+
+            if resumen_actual.strip() == name_resumen.strip():
+                print(f"\n[{i+1}] {tarea} - [SKIP] Resumen actual ya coincide: {resumen_actual}")
+                continue
+
+            print(f"\n[{i+1}] Editando: {tarea}")
+            print(f"  Actual:    {resumen_actual}")
+            print(f"  Nuevo:     {name_resumen}")
+            print("  Presione ESC para saltar (5s)...")
+            while msvcrt.kbhit():
+                msvcrt.getch()
+            tecla = None
+            for _ in range(50):
+                if msvcrt.kbhit():
+                    tecla = msvcrt.getch()
+                    break
+                time.sleep(0.1)
+            if tecla == b'\x1b':
+                print(f"  [SKIP] Ticket saltado por usuario")
+                continue
 
             for intento in range(1, MAX_RETRIES + 1):
                 try:
