@@ -139,9 +139,6 @@ def generar_resumen(descripcion, componente_extraido="", app_extraida=""):
         if not resultado or len(resultado) < 5:
             return None
 
-        if not resultado.startswith("["):
-            print(f"  [LLM] Formato invalido (no empieza con [): {resultado[:50]}")
-            return None
 
         if app_final and app_final != "1":
             resultado = re.sub(r'\[1\]\s', f'[{app_final}] ', resultado)
