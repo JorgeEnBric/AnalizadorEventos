@@ -19,8 +19,64 @@ def beep_alerta():
     time.sleep(0.15)
     winsound.Beep(1000, 400)
 
+from selenium.common.exceptions import (
+    NoSuchElementException,
+    StaleElementReferenceException
+)
 
-def esperar_elemento(driver, by, valor, timeout=15):
+
+def esperar_elemento(driver, by, valor, timeout=15, max_alertas=3):
+
+    alertas_emitidas = 0
+
+    while True:
+
+        inicio = time.monotonic()
+
+        # Buscar el elemento durante el tiempo configurado
+        while time.monotonic() - inicio < timeout:
+
+            try:
+                elemento = driver.find_element(by, valor)
+
+                if elemento.is_displayed() and elemento.is_enabled():
+                    return elemento
+
+            except (NoSuchElementException,
+                    StaleElementReferenceException):
+                pass
+
+            time.sleep(0.5)
+
+        # Se agotó el tiempo de búsqueda
+        if alertas_emitidas >= max_alertas:
+            raise TimeoutException(
+                f"Elemento '{valor}' no encontrado "
+                f"después de {max_alertas + 1} intentos "
+                f"de {timeout} segundos."
+            )
+
+        alertas_emitidas += 1
+
+        print(
+            f"\n[ALERTA {alertas_emitidas}/{max_alertas}] "
+            f"Elemento no encontrado después de {timeout}s"
+        )
+
+        beep_alerta()
+
+        print("Presione cualquier tecla para continuar...")
+
+        # Limpiar teclas pendientes
+        while msvcrt.kbhit():
+            msvcrt.getch()
+
+        # Esperar intervención manual
+        msvcrt.getch()
+
+        print("Reanudando búsqueda...\n")
+
+""" def esperar_elemento(driver, by, valor, timeout=15):
     start = time.time()
     alertas_emitidas = 0
     max_alertas = 3
@@ -41,7 +97,9 @@ def esperar_elemento(driver, by, valor, timeout=15):
             msvcrt.getch()
             alertas_emitidas += 1
         time.sleep(0.5)
-    raise TimeoutException(f"Elemento no encontrado en {timeout}s")
+    raise TimeoutException(f"Elemento no encontrado en {timeout}s") """
+
+
 
 labels_to_find = ["Descripción", "Categoría de producto de resolución"]
 bases_de_datos = ["PAGOEXPRESS", "OIPA","DATABRICKS", "SURA_DR", "TERADATA", "DR", "OIPAVIDALABSAT","ATEP","BODSUITE",
