@@ -2,3 +2,7 @@ __pycache__
 gemma-2-2b-it-q4_k_m
 llama-b10182-bin-win-cpu-x64
 ggml-base.bin
+*.json
+*.pyc
+*.db
+NombresNuevos.json

@@ -32,6 +32,22 @@ else:
 
 print("Continuando con la automatización...")
 
+# === PREGUNTA AL USUARIO ===
+print("\n" + "=" * 60)
+print("MODOS DE PROCESAMIENTO:")
+print("=" * 60)
+print("  [1] Revisar SOLO tickets sin nombre (que NO finalicen en '.')")
+print("  [2] Revisar TODOS los tickets (incluyendo los que ya tienen nombre)")
+print("=" * 60)
+
+while True:
+    opcion = input("Seleccione modo (1 o 2): ").strip()
+    if opcion in ("1", "2"):
+        break
+    print("Opcion invalida, ingrese 1 o 2")
+
+procesar_todos = (opcion == "2")
+
 # === CONFIG ===
 url = "https://surasoporteti-smartit.onbmc.com/smartit/app/#/ticket-consoleStudio"
 
@@ -141,13 +157,19 @@ try:
     print(f"\n\nTotal tareas encontradas: {len(result)}")
 
     # === FILTRADO ===
-    filtrado = [
-        item for item in result
-        if not any(exc in item.get("Status", "") for exc in excluir)
-        and not item.get("ResumenActual", "").strip().endswith(".")
-    ]
-
-    print(f"Tareas después del filtro: {len(filtrado)}")
+    if procesar_todos:
+        filtrado = [
+            item for item in result
+            if not any(exc in item.get("Status", "") for exc in excluir)
+        ]
+        print(f"Tareas (todos): {len(filtrado)}")
+    else:
+        filtrado = [
+            item for item in result
+            if not any(exc in item.get("Status", "") for exc in excluir)
+            and not item.get("ResumenActual", "").strip().endswith(".")
+        ]
+        print(f"Tareas (sin nombre): {len(filtrado)}")
 
     # === GUARDAR JSONs ===
     with open("INC_Detalle.json", "w", encoding="utf-8") as f:

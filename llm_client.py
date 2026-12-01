@@ -58,35 +58,63 @@ def detener_servidor():
     _proceso_servidor = None
 
 
-def generar_resumen(descripcion):
-    metadatos = []
-    for patron in [r"Node name:\s*(.+)", r"IP address:\s*(.+)", r"Machine type:\s*(.+)", r"Application:\s*(.+)"]:
-        m = re.search(patron, descripcion, re.IGNORECASE)
-        if m:
-            metadatos.append(m.group(0).strip())
+_SYSTEM_PROMPT = (
+    "<start_of_turn>user\n"
+    "Genera UN nombre corto para un ticket de incidente de TI.\n\n"
+    "FORMATO OBLIGATORIO:\n"
+    "[componente] [aplicacion] Descripcion del problema\n\n"
+    "REGLAS (en orden de prioridad):\n"
+    "1. PRIMER CORCHETE []: componente específico encontrado en Details (ej: DGMDEPOS_FLASH, DGATEP_DATA3).\n"
+    "   Si no se provee componente, extraer de la descripción el nombre que empiece con DG seguido de mayúsculas.\n"
+    "2. SEGUNDO CORCHETE []: aplicación real provista.\n"
+    "   Si no se provee aplicación, usar el Node name.\n"
+    "3. DESCRIPCIÓN: si el tipo de problema dice 'TableSpace', usar 'TableSpace' (NO 'Free Space').\n"
+    "4. Máximo 80 caracteres total.\n"
+    "5. EJEMPLOS:\n"
+    "   Comp=DGMDEPOS_FLASH, App=MDEPOS → [DGMDEPOS_FLASH] [MDEPOS] Free Space\n"
+    "   Comp=DGOTRO, App=ADMIN → [DGOTRO] [ADMIN] Free Space\n"
+    "   Comp=DGPRODUCCION, App=PDN → [DGPRODUCCION] [PDN] Free Space\n\n"
+    "PROHIBIDO:\n"
+    "- NO usar el nombre del cluster (cluster1b-scan, clustercsp01) como componente.\n"
+    "- NO usar '1' como aplicación.\n"
+    "- NO inventar nombres no mencionados.\n"
+    "- NO copiar nombres de tickets anteriores.\n\n"
+    "Solo responde con el nombre, nada más.\n\n"
+)
 
+
+def generar_resumen(descripcion, componente_extraido="", app_extraida=""):
     match_details = re.search(r"Details:\s*", descripcion, re.IGNORECASE)
     details = descripcion[match_details.end():] if match_details else ""
 
-    descripcion = "\n".join(metadatos) + "\n\n" + details if metadatos else details
+    comp_final = componente_extraido
+    if not comp_final:
+        m = re.search(r"\((\w+),", details)
+        if not m:
+            m = re.search(r"\b(DG\w+)\b", details)
+        comp_final = m.group(1) if m else ""
+
+    app_final = app_extraida
+    if not app_final:
+        m = re.search(r"Application:\s*ORACLE\s*\(SN\)\s*(\w+)", descripcion, re.IGNORECASE)
+        if m:
+            app_final = m.group(1)
+        else:
+            m = re.search(r"Node name:\s*(.+)", descripcion, re.IGNORECASE)
+            app_final = m.group(1).strip() if m else ""
+
+    tipo_problema = ""
+    m = re.search(r"Component:\s*Alert\s*-\s*(Free Space|TableSpace)", descripcion, re.IGNORECASE)
+    if m:
+        tipo_problema = m.group(1)
 
     prompt = (
-        "<start_of_turn>user\n"
-        "Genera UN nombre corto para un ticket de incidente de TI.\n\n"
-        "FORMATO OBLIGATORIO:\n"
-        "[componente] [aplicacion_o_servidor] Descripcion del problema\n\n"
-        "REGLAS:\n"
-        "1. Primer corchete []: componente específico mencionado en Details (ej: DGMDEPOS_FLASH, DGATEP_DATA3)\n"
-        "2. Si el campo 'Application' dice algo como 'ORACLE (SN) MDEPOS', usar solo 'MDEPOS' en segundo corchete\n"
-        "3. Si NO hay Application, usar el Node name en segundo corchete\n"
-        "4. Después de los corchetes: descripción corta del problema (Free Space, Cache, Bloqueo, etc.)\n"
-        "5. Maximo 80 caracteres total\n"
-        "6. Ejemplos:\n"
-        "   Application: ORACLE (SN) MDEPOS + componente DGMDEPOS_FLASH → [DGMDEPOS_FLASH] [MDEPOS] Free Space\n"
-        "   Application: ORACLE (SN) ATEP + componente DGATEP_DATA3 → [DGATEP_DATA3] [ATEP] Free Space\n"
-        "   Sin Application, node epsorcbdp05.suramericana.com.co → [DGMDEPOS_FLASH] [epsorcbdp05.suramericana.com.co] Free Space\n\n"
-        "Solo responde con el nombre, nada mas.\n\n"
-        f"Descripcion del ticket:\n{descripcion[:1000]}\n\n"
+        _SYSTEM_PROMPT +
+        f"DATOS CLAVE EXTRAIDOS DEL TICKET:\n"
+        f"Componente encontrado en Details: {comp_final or 'NO ENCONTRADO'}\n"
+        f"Aplicación real: {app_final or 'NO ENCONTRADO'}\n"
+        f"Tipo de problema: {tipo_problema or 'NO ENCONTRADO'}\n\n"
+        f"Descripción completa del ticket:\n{descripcion[:1000]}\n\n"
         "Nombre:<end_of_turn>\n"
         "<start_of_turn>model\n"
     )
@@ -99,14 +127,29 @@ def generar_resumen(descripcion):
                 "n_predict": 100,
                 "temperature": 0.3,
                 "repeat_penalty": 1.1,
-                "stop": ["<end_of_turn>"]
+                "stop": ["<end_of_turn>"],
+                "cache_prompt": True
             },
             timeout=30
         )
         resp.raise_for_status()
         resultado = resp.json().get("content", "").strip()
         resultado = resultado.strip('"').strip("'").strip(".")
-        return resultado if len(resultado) >= 5 else None
+
+        if not resultado or len(resultado) < 5:
+            return None
+
+
+        if app_final and app_final != "1":
+            resultado = re.sub(r'\[1\]\s', f'[{app_final}] ', resultado)
+
+        if tipo_problema == "TableSpace" and "Free Space" in resultado:
+            resultado = resultado.replace("Free Space", "TableSpace")
+
+        if comp_final and f'[{comp_final}]' not in resultado:
+            resultado = re.sub(r'\[([^\]]*cluster[^\]]*)\]', f'[{comp_final}]', resultado, flags=re.IGNORECASE)
+
+        return resultado if len(resultado) <= 98 else resultado[:98]
     except Exception as e:
         print(f"[LLM] Error en inferencia: {e}")
         return None

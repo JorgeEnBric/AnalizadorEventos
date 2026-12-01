@@ -11,6 +11,7 @@ import re
 import winsound
 import msvcrt
 import llm_client
+import db_incidentes
 
 
 def beep_alerta():
@@ -18,10 +19,67 @@ def beep_alerta():
     time.sleep(0.15)
     winsound.Beep(1000, 400)
 
+from selenium.common.exceptions import (
+    NoSuchElementException,
+    StaleElementReferenceException
+)
 
-def esperar_elemento(driver, by, valor, timeout=10):
+
+def esperar_elemento(driver, by, valor, timeout=15, max_alertas=3):
+
+    alertas_emitidas = 0
+
+    while True:
+
+        inicio = time.monotonic()
+
+        # Buscar el elemento durante el tiempo configurado
+        while time.monotonic() - inicio < timeout:
+
+            try:
+                elemento = driver.find_element(by, valor)
+
+                if elemento.is_displayed() and elemento.is_enabled():
+                    return elemento
+
+            except (NoSuchElementException,
+                    StaleElementReferenceException):
+                pass
+
+            time.sleep(0.5)
+
+        # Se agotó el tiempo de búsqueda
+        if alertas_emitidas >= max_alertas:
+            raise TimeoutException(
+                f"Elemento '{valor}' no encontrado "
+                f"después de {max_alertas + 1} intentos "
+                f"de {timeout} segundos."
+            )
+
+        alertas_emitidas += 1
+
+        print(
+            f"\n[ALERTA {alertas_emitidas}/{max_alertas}] "
+            f"Elemento no encontrado después de {timeout}s"
+        )
+
+        beep_alerta()
+
+        print("Presione cualquier tecla para continuar...")
+
+        # Limpiar teclas pendientes
+        while msvcrt.kbhit():
+            msvcrt.getch()
+
+        # Esperar intervención manual
+        msvcrt.getch()
+
+        print("Reanudando búsqueda...\n")
+
+""" def esperar_elemento(driver, by, valor, timeout=15):
     start = time.time()
-    alerta_emitida = False
+    alertas_emitidas = 0
+    max_alertas = 3
     while time.time() - start < timeout:
         try:
             el = driver.find_element(by, valor)
@@ -29,14 +87,19 @@ def esperar_elemento(driver, by, valor, timeout=10):
                 return el
         except:
             pass
-        if not alerta_emitida and (time.time() - start) >= 10:
-            print("  [ALERTA] Elemento no encontrado >10s - revisar pantalla")
+        tiempo_transcurrido = time.time() - start
+        if alertas_emitidas < max_alertas and tiempo_transcurrido >= 15 * (alertas_emitidas + 1):
+            print(f"  [ALERTA {alertas_emitidas+1}/{max_alertas}] Elemento no encontrado ({int(tiempo_transcurrido)}s)")
             beep_alerta()
             print("  Presione cualquier tecla para continuar...")
+            while msvcrt.kbhit():
+                msvcrt.getch()
             msvcrt.getch()
-            alerta_emitida = True
+            alertas_emitidas += 1
         time.sleep(0.5)
-    raise TimeoutException(f"Elemento no encontrado en {timeout}s")
+    raise TimeoutException(f"Elemento no encontrado en {timeout}s") """
+
+
 
 labels_to_find = ["Descripción", "Categoría de producto de resolución"]
 bases_de_datos = ["PAGOEXPRESS", "OIPA","DATABRICKS", "SURA_DR", "TERADATA", "DR", "OIPAVIDALABSAT","ATEP","BODSUITE",
@@ -51,6 +114,7 @@ BASE_CONSOLA_URL = "https://surasoporteti-smartit.onbmc.com/smartit/app/#/"
 XPATH_ACTUALIZAR = '/html/body/smt-root/div/smt-form/form/div/smt-flow-panel-field[1]/div/div/div/smt-flow-panel-field/div/div/div[1]/smt-flow-panel-field/div/div/div[1]/smt-view-field/div/div/div/smt-form/form/div/smt-flow-panel-field/div/div/div/smt-flow-panel-field/div/div/div/smt-flow-panel-field/div/div/div[1]/smt-flow-panel-field/div/div/div[2]/smt-flow-panel-field/div/div/div[8]/smt-button/button'
 XPATH_EDITAR = '/html/body/smt-root/div/smt-form/form/div/smt-flow-panel-field[1]/div/div/div/smt-flow-panel-field/div/div/div[1]/smt-flow-panel-field/div/div/div[1]/smt-view-field/div/div/div/smt-form/form/div/smt-flow-panel-field/div/div/div/smt-flow-panel-field/div/div/div/smt-flow-panel-field/div/div/div[1]/smt-flow-panel-field/div/div/div[2]/smt-flow-panel-field/div/div/div[10]/smt-button/button'
 HEADLESS = False  # Flag para probar headless: True = sin ventana, False = con debuggerAddress
+DUPLICADOS_HABILITADOS = False  # Flag para habilitar/deshabilitar detección de duplicados
 def crear_driver():
     options = Options()
     if HEADLESS:
@@ -250,8 +314,8 @@ def ejecutar(crqs):
         for i, crq in enumerate(crqs):
             url = crq["URL"]
             driver.get(url)
-            print(f"\n[{i+1}] Esperando 15 segundos para que cargue el contenido...")
-            time.sleep(15)
+            print(f"\n[{i+1}] Esperando 6 segundos para que cargue el contenido...")
+            time.sleep(6)
 
             try:
                 driver.switch_to.frame("pwa-frame")
@@ -270,132 +334,69 @@ def ejecutar(crqs):
             
             
             descripcion = data.get("Descripción", "")
-            match = re.search(r"\)\((.*?)\)\s*-", descripcion)
-            mensaje_linea1 = match.group(1) if match else ""
-            diskgroup = f"[{match.group(1).split(',')[0]}]" if match else ""
 
-            
-            match = re.search(
-                r"ha alcanzado el\s+(.*?)\,\s*superó",
-                descripcion,
-                re.IGNORECASE
-            )
-            filesystem = match.group(1).strip() if match else ""
-            
-            match = re.search(
-                r"El componente\s+(.*?)\s+en el servidor",
-                data.get("Descripción", "")
-            )
-            detailsComponente = match.group(1) if match else ""
-            
-            match = re.search(
-                r"(response time\s+.*?\s+baseline)",
-                data.get("Descripción", "")
-            )
-            responseTime = match.group(1).capitalize() if match else ""
-            
-            match = re.search(
-                r"Message:\s*Dynatrace\s+P-\d+\s*-\s*(.+)",
-                descripcion,
-                re.IGNORECASE
-            )
-
-            dynatrace = match.group(1).strip() if match else ""
-
-            # URL Solarwinds exporto la URL
             match = re.search(r"URL\s*:\s*(https?://[^\s]+)", descripcion)
             url_solarwinds = match.group(1) if match else ""
             print(f"URL Solarwinds: {url_solarwinds}")
             data["URL_Solarwinds"] = url_solarwinds
 
-            #Escaneo de nombres de bases de datos
-            pattern = r"\b(?:%s)\b" % "|".join(map(re.escape, bases_de_datos))
-            match = re.search(pattern, descripcion, re.IGNORECASE)
-            bd = "["+ match.group(0).strip().upper() + "]" if match else ""
-            
-            alertaGG = (
-                "Goldengate Alert"
-                if "Se ha detectado un comportamiento inesperado con Goldengate"
-                in data.get("Descripción", "")
-                else ""
-            )
+            print(f"  Consultando Gemma para generar nombre...")
+            try:
+                match_comp = re.search(r"\((\w+),", descripcion)
+                if not match_comp:
+                    match_comp = re.search(r"\b(DG\w+)\b", descripcion)
+                comp_ctx = match_comp.group(1) if match_comp else ""
 
+                match_app = re.search(r"Application:\s*ORACLE\s*\(SN\)\s*(\w+)", descripcion, re.IGNORECASE)
+                if not match_app:
+                    match_app = re.search(r"Node name:\s*(.+)", descripcion, re.IGNORECASE)
+                app_ctx = match_app.group(1).strip() if match_app else ""
 
-            name_parts = [
-                (
-                    bd or ""
-                ),
-                (
-                    alertaGG
-                ),
-                (
-                    dynatrace
-                ),
-                (
-                    " ".join(
-                        data.get("Descripción", "")
-                            .split("Afectacion general:", 1)[-1]
-                            .splitlines()[0]
-                            .strip()
-                            .split()[:4]
-                    )
-                    if "Afectacion general:" in data.get("Descripción", "")
-                    else ""
-                ),          
-                (
-                    f"[{' '.join(data.get('Descripción', '').split('Application: ORACLE DATABASE')[-1].strip().split()[:2])}]"
-                    if "Application: ORACLE DATABASE" in data.get("Descripción", "")
-                    and data.get("Descripción", "").split("Application: ORACLE DATABASE")[-1].strip()
-                    else ""
-                ),
-                (
-                    responseTime or ""
-                ),  
-                (
-                    detailsComponente or ""
-                ),    
-                (   
-                    diskgroup
-                    or (
-                        data.get("Descripción", "")
-                            .split("Component: Alert -", 1)[-1]
-                            .splitlines()[0]
-                            .strip()
-                        if "Component: Alert -" in data.get("Descripción", "")
-                        else ""
-                    )
-                ),
-                (
-                    f"[{data.get('Descripción', '').split('Node name:')[-1].strip().split()[0]}]"
-                    if "Node name:" in data.get("Descripción", "")
-                    and data.get("Descripción", "").split("Node name:")[-1].strip()
-                    else ""
-                ), 
-                
-                (
-                    filesystem or ""
-                )                                
-             
-               
-            ]
-            data["NameResumen"] = " ".join(filter(None, name_parts))+ "."
-            if len(data["NameResumen"]) > 98:
-                data["NameResumen"] = data["NameResumen"][:98] + "."
-
-            espacios = data["NameResumen"].count(" ")
-            if len(data["NameResumen"].strip()) < 10 or espacios < 3:
-                print(f"  [WARN] NameResumen incompleto ({espacios} espacios), consultando Gemma...")
-                try:
-                    resumen_ia = llm_client.generar_resumen(descripcion)
-                    if resumen_ia and len(resumen_ia.strip()) >= 10:
-                        data["NameResumen"] = resumen_ia[:98] + "."
-                        print(f"  [IA] Nombre generado: {data['NameResumen']}")
-                    else:
-                        print(f"  [IA] Respuesta invalida, usando fallback")
-                        data["NameResumen"] = "Database - Evento/Incidente sin especificar."
-                except Exception as e:
-                    print(f"  [ERROR] IA fallo: {e} -> usando fallback")
+                resumen_ia = llm_client.generar_resumen(descripcion, componente_extraido=comp_ctx, app_extraida=app_ctx)
+                if resumen_ia and len(resumen_ia.strip()) >= 3:
+                    data["NameResumen"] = resumen_ia[:98]
+                    if not data["NameResumen"].endswith("."):
+                        data["NameResumen"] += "."
+                    print(f"  [IA] Nombre generado: {data['NameResumen']}")
+                else:
+                    print(f"  [IA] Respuesta invalida, usando fallback")
                     data["NameResumen"] = "Database - Evento/Incidente sin especificar."
+            except Exception as e:
+                print(f"  [ERROR] IA fallo: {e} -> usando fallback")
+                data["NameResumen"] = "Database - Evento/Incidente sin especificar."
+
+            match_details = re.search(r"Details:\s*", descripcion, re.IGNORECASE)
+            if match_details:
+                detalle_parte = descripcion[:match_details.start()].strip()
+                mensaje_parte = descripcion[match_details.end():].strip()
+            else:
+                detalle_parte = descripcion.strip()
+                mensaje_parte = ""
+
+            print(f"\033[3m")
+            print(f"  ┌─ Detalle:")
+            for linea in detalle_parte.split('\n'):
+                if linea.strip():
+                    print(f"  │ {linea.strip()}")
+            print(f"  └─────────────────────────────")
+            print(f"  ┌─ Mensaje:")
+            for linea in mensaje_parte.split('\n'):
+                if linea.strip():
+                    print(f"  │ {linea.strip()}")
+            print(f"  └─────────────────────────────\033[0m")
+            print(f"  \033[32mLLM interpretó: {data['NameResumen']}\033[0m")
+
+            componente, problema = db_incidentes.extraer_componente_problema(data["NameResumen"])
+            if DUPLICADOS_HABILITADOS and db_incidentes.es_duplicado(componente, problema):
+                data["NameResumen"] = "[DUPLICADO] " + data["NameResumen"]
+                data["es_duplicado"] = True
+                print(f"  [DUPLICADO] Detectado: mismo componente '{componente}' + problema '{problema}'")
+            else:
+                data["es_duplicado"] = False
+
+            db_incidentes.registrar_incidente(
+                data.get("tarea", ""), componente, problema, data["NameResumen"], data["es_duplicado"], descripcion
+            )
 
             all_results.append(data)
             print(f"  {len(elements)} campos extraidos | NameResumen: {data['NameResumen']}")
@@ -440,7 +441,7 @@ def editar_tickets(resultados):
         # Esta funcion asume que driver ya navego a url y ClickDialogo ya fue ejecutado fuera,
         # pero por compatibilidad si se llama directamente tambien navega.
         # Ahora es fail-fast: cada paso critico lanza RuntimeError para activar reintento
-        if not name_resumen or len(name_resumen.strip()) < 10 or name_resumen.count(" ") < 3:
+        if not name_resumen or len(name_resumen.strip()) < 5:
             print(f"  [WARN] name_resumen '{name_resumen}' incompleto -> fallback")
             name_resumen = "Database - Evento/Incidente sin especificar."
         print(f"  Intento {intento}/{MAX_RETRIES} - Iniciando edicion")
@@ -594,8 +595,28 @@ def editar_tickets(resultados):
         for i, item in enumerate(resultados):
             url = item["URL"]
             name_resumen = item["NameResumen"]
+            resumen_actual = item.get("ResumenActual", "")
             tarea = item.get("tarea", "N/A")
-            print(f"\n[{i+1}] Editando: {tarea} en {url}")
+
+            if resumen_actual.strip() == name_resumen.strip():
+                print(f"\n[{i+1}] {tarea} - [SKIP] Resumen actual ya coincide: {resumen_actual}")
+                continue
+
+            print(f"\n[{i+1}] Editando: {tarea}")
+            print(f"  Actual:    {resumen_actual}")
+            print(f"  Nuevo:     {name_resumen}")
+            print("  Presione ESC para saltar (5s)...")
+            while msvcrt.kbhit():
+                msvcrt.getch()
+            tecla = None
+            for _ in range(50):
+                if msvcrt.kbhit():
+                    tecla = msvcrt.getch()
+                    break
+                time.sleep(0.1)
+            if tecla == b'\x1b':
+                print(f"  [SKIP] Ticket saltado por usuario")
+                continue
 
             for intento in range(1, MAX_RETRIES + 1):
                 try:
