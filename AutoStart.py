@@ -8,6 +8,17 @@ import json
 import subprocess
 import msvcrt
 import socket
+import os
+import shutil
+
+
+def eliminar_pycache_raiz():
+    pycache_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "__pycache__")
+    if os.path.isdir(pycache_dir):
+        shutil.rmtree(pycache_dir)
+
+
+eliminar_pycache_raiz()
 
 def is_port_in_use(port):
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
@@ -105,12 +116,17 @@ try:
                     const col7id = testid.replace('column-1', 'column-7');
                     const col7 = document.querySelector(`td[data-testid="${col7id}"]`);
 
+                    // Construir ID de columna 10
+                    const col10id = testid.replace('column-1', 'column-10');
+                    const col10 = document.querySelector(`td[data-testid="${col10id}"]`);
+
                     return {
                         testid: testid,
                         tarea: a ? a.innerText.trim() : 'N/A',
                         url: a ? a.href : 'N/A',
                         ResumenActual: col4 ? col4.innerText.trim() : 'N/A',
-                        Status: col7 ? col7.innerText.trim() : 'N/A'
+                        Status: col7 ? col7.innerText.trim() : 'N/A',
+                        DescripcionColumna10: col10 ? col10.innerText.trim() : ''
                     };
                 })
                 .filter(t => t.tarea !== 'N/A');

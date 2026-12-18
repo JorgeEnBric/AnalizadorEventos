@@ -19,7 +19,13 @@ with open("INC_SinNombre.json", "r", encoding="utf-8") as f:
     tareas_filtradas = json.load(f)
 
 
-urls = [{"URL": item["url"], "ResumenActual": item.get("ResumenActual", ""), "tarea": item.get("tarea", ""), "Status": item.get("Status", "")} for item in tareas_filtradas if item.get("url")]
+urls = [{
+    "URL": item["url"],
+    "ResumenActual": item.get("ResumenActual", ""),
+    "DescripcionColumna10": item.get("DescripcionColumna10", ""),
+    "tarea": item.get("tarea", ""),
+    "Status": item.get("Status", "")
+} for item in tareas_filtradas if item.get("url")]
 
 print("\n" + "=" * 60)
 print("JSON_LINKS:")
