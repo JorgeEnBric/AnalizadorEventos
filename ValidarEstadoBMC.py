@@ -85,12 +85,15 @@ def extract_visible():
                 const col4 = document.querySelector(`td[data-testid="${col4id}"]`);
                 const col7id = testid.replace('column-1', 'column-7');
                 const col7 = document.querySelector(`td[data-testid="${col7id}"]`);
+                const col10id = testid.replace('column-1', 'column-10');
+                const col10 = document.querySelector(`td[data-testid="${col10id}"]`);
                 return {
                     testid: testid,
                     tarea: a ? a.innerText.trim() : 'N/A',
                     url: a ? a.href : 'N/A',
                     ResumenActual: col4 ? col4.innerText.trim() : 'N/A',
-                    Status: col7 ? col7.innerText.trim() : 'N/A'
+                    Status: col7 ? col7.innerText.trim() : 'N/A',
+                    DescripcionColumna10: col10 ? col10.innerText.trim() : ''
                 };
             })
             .filter(t => t.tarea !== 'N/A');
@@ -146,26 +149,6 @@ def extraer_todos_tickets():
     return list(all_tareas.values())
 
 
-# === EXTRAER DESCRIPCION DE UN TICKET ===
-def extract_fields():
-    return driver.execute_script("""
-        const labels = arguments[0];
-        const results = [];
-        const allEls = document.querySelectorAll('[id^="ar"]');
-        for (const el of allEls) {
-            if ((el.tagName === 'DIV' || el.tagName === 'A') && labels.includes(el.innerText.trim())) {
-                const dataId = el.id.replace('_label', '_data');
-                const dataEl = document.getElementById(dataId);
-                results.push({
-                    label: el.innerText.trim(),
-                    data: dataEl ? dataEl.innerText.trim() : 'N/A'
-                });
-            }
-        }
-        return results;
-    """, ["Descripción"])
-
-
 def ClickDialogo():
     try:
         driver.switch_to.default_content()
@@ -210,20 +193,6 @@ def click_con_fallback(css_selector, xpath, nombre, timeout=10):
 
 XPATH_ACTUALIZAR = '/html/body/smt-root/div/smt-form/form/div/smt-flow-panel-field[1]/div/div/div/smt-flow-panel-field/div/div/div[1]/smt-flow-panel-field/div/div/div[1]/smt-view-field/div/div/div/smt-form/form/div/smt-flow-panel-field/div/div/div/smt-flow-panel-field/div/div/div/smt-flow-panel-field/div/div/div[1]/smt-flow-panel-field/div/div/div[2]/smt-flow-panel-field/div/div/div[8]/smt-button/button'
 XPATH_EDITAR = '/html/body/smt-root/div/smt-form/form/div/smt-flow-panel-field[1]/div/div/div/smt-flow-panel-field/div/div/div[1]/smt-flow-panel-field/div/div/div[1]/smt-view-field/div/div/div/smt-form/form/div/smt-flow-panel-field/div/div/div/smt-flow-panel-field/div/div/div/smt-flow-panel-field/div/div/div[1]/smt-flow-panel-field/div/div/div[2]/smt-flow-panel-field/div/div/div[10]/smt-button/button'
-
-
-def extraer_descripcion(url_ticket):
-    driver.get(url_ticket)
-    time.sleep(10)
-    ClickDialogo()
-    seleccionar_iframe("pwa-frame", timeout=10)
-    time.sleep(2)
-    elements = extract_fields()
-    driver.switch_to.default_content()
-    for el in elements:
-        if el["label"] == "Descripción":
-            return el["data"]
-    return ""
 
 
 def extraer_url_solarwinds(descripcion):
@@ -292,6 +261,7 @@ def main():
             tarea = ticket.get("tarea", "N/A")
             url = ticket.get("url", "")
             resumen_actual = ticket.get("ResumenActual", "")
+            descripcion = ticket.get("DescripcionColumna10", "")
 
             print(f"\n[{i+1}/{len(tickets)}] {tarea}")
 
@@ -301,7 +271,6 @@ def main():
                 continue
 
             try:
-                descripcion = extraer_descripcion(url)
                 url_solarwinds = extraer_url_solarwinds(descripcion)
 
                 if not url_solarwinds:

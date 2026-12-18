@@ -101,7 +101,6 @@ def esperar_elemento(driver, by, valor, timeout=15, max_alertas=3):
 
 
 
-labels_to_find = ["Descripción", "Categoría de producto de resolución"]
 bases_de_datos = ["PAGOEXPRESS", "OIPA","DATABRICKS", "SURA_DR", "TERADATA", "DR", "OIPAVIDALABSAT","ATEP","BODSUITE",
 "CONTINGE","GCPDN","INTRANET","MDEPOS","AGENDA", "ADMIN1", "AGENDAWEB","IPSA","MPREP","TUTELAS","SALUDWEB","PDN","PDNADMIN",
 "PDNAST","ADMIN","NOM","PDNAUDIT","PDNBANCA","PDNBIGDA","PDNCONGLOME","PDNCST","PDNCTM","PDNCVMGR","PDNFIN","OEMDB",
@@ -253,158 +252,83 @@ def ClickDialogo(driver=None):
     except:
         pass
 def ejecutar(crqs):
-    driver = crear_driver()
-
-    def extract_fields():
-        return driver.execute_script("""
-            const labels = arguments[0];
-            const results = [];
-            const allEls = document.querySelectorAll('[id^="ar"]');
-            for (const el of allEls) {
-                if ((el.tagName === 'DIV' || el.tagName === 'A') && labels.includes(el.innerText.trim())) {
-                    const dataId = el.id.replace('_label', '_data');
-                    const dataEl = document.getElementById(dataId);
-                    results.push({
-                        label: el.innerText.trim(),
-                        data: dataEl ? dataEl.innerText.trim() : 'N/A'
-                    });
-                }
-            }
-            return results;
-        """, labels_to_find)
-
-    def editar_ticket(url, name_resumen, intento):
-        # Ahora fail-fast: cualquier paso crítico lanza excepción para permitir reintento externo si se usa
-        print(f"  Intento {intento}/{MAX_RETRIES}")
-        driver.get(url)
-        time.sleep(10)
-        ClickDialogo(driver)
-        try:        
-            seleccionar_iframe(driver, "pwa-frame", timeout=20)
-            time.sleep(5)
-
-            click_con_fallback(driver, 'button[title="Actualizar"], button[aria-label="Actualizar"], button[automationid="1094719563"]', XPATH_ACTUALIZAR, "Actualizar", timeout=10)
-            time.sleep(6)
-
-            click_con_fallback(driver, 'button[automationid="1094718633"], button[title="Editar"], button[aria-label="Editar"]', XPATH_EDITAR, "Editar", timeout=20)
-            time.sleep(10)
-        except Exception as e:
-            raise RuntimeError(f"Error al hacer click en Actualizar/Editar: {e}")
-        try:
-            input_resumen = esperar_elemento(driver, By.CSS_SELECTOR, 'input[arial-label="Resumen"], input[placeholder="Resumen"], input[testid="1000000000"]', timeout=25)
-            input_resumen.clear()
-            input_resumen.send_keys(name_resumen)
-            print(f"  Resumen escrito: {name_resumen}")
-            time.sleep(2)
-        except Exception as e:
-            raise RuntimeError(f"Error al escribir resumen: {e}")
-        try:
-            btn_guardar = esperar_elemento(driver, By.CSS_SELECTOR, 'button[title="Guardar ticket"], button[title="Save"]', timeout=20)
-            btn_guardar.click()
-            print("  Click en Guardar ticket")
-            time.sleep(10)
-        except Exception as e:
-            raise RuntimeError(f"Error al guardar ticket: {e}")
-
-        return True
-
     all_results = []
 
-    try:
-        for i, crq in enumerate(crqs):
-            url = crq["URL"]
-            driver.get(url)
-            print(f"\n[{i+1}] Esperando 6 segundos para que cargue el contenido...")
-            time.sleep(6)
+    for crq in crqs:
+        url = crq["URL"]
+        descripcion = crq.get("DescripcionColumna10", "")
+        data = {
+            "URL": url,
+            "tarea": crq.get("tarea", ""),
+            "ResumenActual": crq.get("ResumenActual", ""),
+            "DescripcionColumna10": descripcion
+        }
 
-            try:
-                driver.switch_to.frame("pwa-frame")
-            except:
-                pass
+        match = re.search(r"URL\s*:\s*(https?://[^\s]+)", descripcion)
+        url_solarwinds = match.group(1) if match else ""
+        print(f"URL Solarwinds: {url_solarwinds}")
+        data["URL_Solarwinds"] = url_solarwinds
 
-            try:
-                elements = extract_fields()
-            except Exception as e:
-                print(f"  Error al extraer campos: {e}")
-                elements = []
+        print(f"  Consultando Gemma para generar nombre...")
+        try:
+            match_comp = re.search(r"\((\w+),", descripcion)
+            if not match_comp:
+                match_comp = re.search(r"\b(DG\w+)\b", descripcion)
+            comp_ctx = match_comp.group(1) if match_comp else ""
 
-            data = {"URL": url, "tarea": crq.get("tarea", ""), "ResumenActual": crq.get("ResumenActual", "")}
-            for el in elements:
-                data[el["label"]] = el["data"]
-            
-            
-            descripcion = data.get("Descripción", "")
+            match_app = re.search(r"Application:\s*ORACLE\s*\(SN\)\s*(\w+)", descripcion, re.IGNORECASE)
+            if not match_app:
+                match_app = re.search(r"Node name:\s*(.+)", descripcion, re.IGNORECASE)
+            app_ctx = match_app.group(1).strip() if match_app else ""
 
-            match = re.search(r"URL\s*:\s*(https?://[^\s]+)", descripcion)
-            url_solarwinds = match.group(1) if match else ""
-            print(f"URL Solarwinds: {url_solarwinds}")
-            data["URL_Solarwinds"] = url_solarwinds
-
-            print(f"  Consultando Gemma para generar nombre...")
-            try:
-                match_comp = re.search(r"\((\w+),", descripcion)
-                if not match_comp:
-                    match_comp = re.search(r"\b(DG\w+)\b", descripcion)
-                comp_ctx = match_comp.group(1) if match_comp else ""
-
-                match_app = re.search(r"Application:\s*ORACLE\s*\(SN\)\s*(\w+)", descripcion, re.IGNORECASE)
-                if not match_app:
-                    match_app = re.search(r"Node name:\s*(.+)", descripcion, re.IGNORECASE)
-                app_ctx = match_app.group(1).strip() if match_app else ""
-
-                resumen_ia = llm_client.generar_resumen(descripcion, componente_extraido=comp_ctx, app_extraida=app_ctx)
-                if resumen_ia and len(resumen_ia.strip()) >= 3:
-                    data["NameResumen"] = resumen_ia[:98]
-                    if not data["NameResumen"].endswith("."):
-                        data["NameResumen"] += "."
-                    print(f"  [IA] Nombre generado: {data['NameResumen']}")
-                else:
-                    print(f"  [IA] Respuesta invalida, usando fallback")
-                    data["NameResumen"] = "Database - Evento/Incidente sin especificar."
-            except Exception as e:
-                print(f"  [ERROR] IA fallo: {e} -> usando fallback")
+            resumen_ia = llm_client.generar_resumen(descripcion, componente_extraido=comp_ctx, app_extraida=app_ctx)
+            if resumen_ia and len(resumen_ia.strip()) >= 3:
+                data["NameResumen"] = resumen_ia[:98]
+                if not data["NameResumen"].endswith("."):
+                    data["NameResumen"] += "."
+                print(f"  [IA] Nombre generado: {data['NameResumen']}")
+            else:
+                print(f"  [IA] Respuesta invalida, usando fallback")
                 data["NameResumen"] = "Database - Evento/Incidente sin especificar."
+        except Exception as e:
+            print(f"  [ERROR] IA fallo: {e} -> usando fallback")
+            data["NameResumen"] = "Database - Evento/Incidente sin especificar."
 
-            match_details = re.search(r"Details:\s*", descripcion, re.IGNORECASE)
-            if match_details:
-                detalle_parte = descripcion[:match_details.start()].strip()
-                mensaje_parte = descripcion[match_details.end():].strip()
-            else:
-                detalle_parte = descripcion.strip()
-                mensaje_parte = ""
+        match_details = re.search(r"Details:\s*", descripcion, re.IGNORECASE)
+        if match_details:
+            detalle_parte = descripcion[:match_details.start()].strip()
+            mensaje_parte = descripcion[match_details.end():].strip()
+        else:
+            detalle_parte = descripcion.strip()
+            mensaje_parte = ""
 
-            print(f"\033[3m")
-            print(f"  ┌─ Detalle:")
-            for linea in detalle_parte.split('\n'):
-                if linea.strip():
-                    print(f"  │ {linea.strip()}")
-            print(f"  └─────────────────────────────")
-            print(f"  ┌─ Mensaje:")
-            for linea in mensaje_parte.split('\n'):
-                if linea.strip():
-                    print(f"  │ {linea.strip()}")
-            print(f"  └─────────────────────────────\033[0m")
-            print(f"  \033[32mLLM interpretó: {data['NameResumen']}\033[0m")
+        print(f"\033[3m")
+        print(f"  ┌─ Detalle:")
+        for linea in detalle_parte.split('\n'):
+            if linea.strip():
+                print(f"  │ {linea.strip()}")
+        print(f"  └─────────────────────────────")
+        print(f"  ┌─ Mensaje:")
+        for linea in mensaje_parte.split('\n'):
+            if linea.strip():
+                print(f"  │ {linea.strip()}")
+        print(f"  └─────────────────────────────\033[0m")
+        print(f"  \033[32mLLM interpretó: {data['NameResumen']}\033[0m")
 
-            componente, problema = db_incidentes.extraer_componente_problema(data["NameResumen"])
-            if DUPLICADOS_HABILITADOS and db_incidentes.es_duplicado(componente, problema):
-                data["NameResumen"] = "[DUPLICADO] " + data["NameResumen"]
-                data["es_duplicado"] = True
-                print(f"  [DUPLICADO] Detectado: mismo componente '{componente}' + problema '{problema}'")
-            else:
-                data["es_duplicado"] = False
+        componente, problema = db_incidentes.extraer_componente_problema(data["NameResumen"])
+        if DUPLICADOS_HABILITADOS and db_incidentes.es_duplicado(componente, problema):
+            data["NameResumen"] = "[DUPLICADO] " + data["NameResumen"]
+            data["es_duplicado"] = True
+            print(f"  [DUPLICADO] Detectado: mismo componente '{componente}' + problema '{problema}'")
+        else:
+            data["es_duplicado"] = False
 
-            db_incidentes.registrar_incidente(
-                data.get("tarea", ""), componente, problema, data["NameResumen"], data["es_duplicado"], descripcion
-            )
+        db_incidentes.registrar_incidente(
+            data.get("tarea", ""), componente, problema, data["NameResumen"], data["es_duplicado"], descripcion
+        )
 
-            all_results.append(data)
-            print(f"  {len(elements)} campos extraidos | NameResumen: {data['NameResumen']}")
-
-            driver.switch_to.default_content()
-
-    finally:
-        driver.quit()
+        all_results.append(data)
+        print(f"  Descripcion columna 10 usada | NameResumen: {data['NameResumen']}")
 
     return all_results
 
